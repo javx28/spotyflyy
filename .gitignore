@@ -1,0 +1,15 @@
+# Dependencias y compilaciones locales de Node / Vite
+node_modules/
+dist/
+
+# Logs y archivos de sistema
+*.log
+.DS_Store
+
+# Artefactos de Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+
+# Shims y configuración de entorno locales con rutas absolutas del equipo
+src-tauri/.cargo/
+src-tauri/.pkg-shims/

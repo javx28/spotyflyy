@@ -1,0 +1,952 @@
+// Componente raíz de Surco: coordina biblioteca local, portadas editables, aleatorio temático, vinilo/video y transparencia real.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { surcoBridge } from './api/surcoBridge';
+import { AmbientBackdrop } from './components/AmbientBackdrop';
+import { CompactPlayer } from './components/CompactPlayer';
+import { LeftSidebar } from './components/LeftSidebar';
+import { MainContent } from './components/MainContent';
+import {
+  AddToPlaylistModal,
+  DropOverlay,
+  FocusCanvasModal,
+  Toast,
+} from './components/ModalsAndToast';
+import { PlayerBar } from './components/PlayerBar';
+import { RightPanel } from './components/RightPanel';
+import { TopBar } from './components/TopBar';
+import type { VinylTurntableHandle } from './components/VinylTurntable';
+import type {
+  AlbumGroup,
+  AppearanceConfig,
+  CoverPayload,
+  ImportResult,
+  LibraryFilter,
+  MainView,
+  PlaybackSnapshot,
+  Playlist,
+  RightTab,
+  SortBy,
+  StageViewMode,
+  Track,
+  VinylConfig,
+  VisualPreset,
+} from './types/surco';
+import {
+  defaultAppearanceConfig,
+  defaultVinylConfig,
+  rgbToHex,
+  rgbTupleStr,
+  shiftRgb,
+} from './utils/format';
+
+export function App() {
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [albums, setAlbums] = useState<AlbumGroup[]>([]);
+  const [covers, setCovers] = useState<Record<string, CoverPayload>>({});
+  const [vinyl, setVinyl] = useState<VinylConfig>(defaultVinylConfig);
+  const [appearance, setAppearance] = useState<AppearanceConfig>(defaultAppearanceConfig);
+  const [builtinPresets, setBuiltinPresets] = useState<VisualPreset[]>([]);
+  const [customPresets, setCustomPresets] = useState<VisualPreset[]>([]);
+  const [playback, setPlayback] = useState<PlaybackSnapshot>({
+    current_track_id: null,
+    is_playing: false,
+    position_secs: 0,
+    duration_secs: 0,
+    volume: 0.8,
+    muted: false,
+    shuffle: false,
+    shuffle_mode: 'Off',
+    active_theme: null,
+    repeat: 'All',
+    queue: [],
+    has_error: false,
+  });
+
+  const [mainView, setMainView] = useState<MainView>({ kind: 'AllSongs' });
+  const [navBack, setNavBack] = useState<MainView[]>([]);
+  const [navForward, setNavForward] = useState<MainView[]>([]);
+  const [libFilter, setLibFilter] = useState<LibraryFilter>('All');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [rightTab, setRightTab] = useState<RightTab>('NowPlaying');
+  const [rightPanelOpen, setRightPanelOpen] = useState(true);
+  const [compactMode, setCompactMode] = useState(false);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  const [stageViewMode, setStageViewMode] = useState<StageViewMode>('Vinyl');
+  const [focusModalOpen, setFocusModalOpen] = useState(false);
+  const [exportingVideo, setExportingVideo] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<SortBy>('Title');
+  const [addModalTrackId, setAddModalTrackId] = useState<number | null>(null);
+  const [dragHovering, setDragHovering] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const turntableRef = useRef<VinylTurntableHandle>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMsg(null);
+    }, 3200);
+  }, []);
+
+  const applyImportResult = useCallback(
+    (res: ImportResult) => {
+      setTracks(res.tracks);
+      setPlaylists(res.playlists);
+      setAlbums(res.albums);
+      setCovers(res.covers);
+      setPlayback(res.playback);
+      if (res.message) showToast(res.message);
+    },
+    [showToast]
+  );
+
+  // Carga inicial desde Tauri o modo demo + suscripción a eventos en tiempo real.
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+
+    (async () => {
+      const boot = await surcoBridge.getBootstrap();
+      if (!active) return;
+
+      setTracks(boot.tracks);
+      setPlaylists(boot.playlists);
+      setAlbums(boot.albums);
+      setCovers(boot.covers);
+      setVinyl(boot.vinyl);
+      setAppearance(boot.appearance);
+      setBuiltinPresets(boot.builtin_presets);
+      setCustomPresets(boot.custom_presets);
+      setPlayback(boot.playback);
+
+      // Parámetros opcionales de vista previa web para inspección rápida de estados
+      const params = new URLSearchParams(window.location.search);
+      const viewParam = params.get('view');
+      if (viewParam === 'albums') setMainView({ kind: 'Albums' });
+      if (viewParam === 'favorites') setMainView({ kind: 'Favorites' });
+      if (params.get('sidebar') === 'collapsed') {
+        setSidebarCollapsed(true);
+      }
+      const tabParam = params.get('tab');
+      if (tabParam === 'vinyl') {
+        setRightPanelOpen(true);
+        setRightTab('VinylEditor');
+      } else if (tabParam === 'style') {
+        setRightPanelOpen(true);
+        setRightTab('InterfaceStyle');
+      }
+      const st = params.get('stage');
+      if (st === 'cover') setStageViewMode('Cover');
+      else if (st === 'vinyl') setStageViewMode('Vinyl');
+      else if (st === 'lyrics') setStageViewMode('Lyrics');
+      else if (st === 'video') setStageViewMode('Video');
+
+      if (params.get('focus') === '1') {
+        setFocusModalOpen(true);
+      }
+      if (params.get('compact') === '1') {
+        setCompactMode(true);
+        if (!st) setStageViewMode('Cover');
+      }
+
+      setReady(true);
+
+      unlisten = await surcoBridge.subscribeEvents({
+        onPlaybackTick: (snap) => {
+          if (active) setPlayback(snap);
+        },
+        onLibraryImported: (res) => {
+          if (active) applyImportResult(res);
+        },
+        onDragHoverChange: (hovering) => {
+          if (active) setDragHovering(hovering);
+        },
+      });
+    })();
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [applyImportResult]);
+
+  const currentTrack = useMemo(
+    () => tracks.find((t) => t.id === playback.current_track_id) ?? null,
+    [tracks, playback.current_track_id]
+  );
+
+  const currentVideoUrl = useMemo(
+    () => surcoBridge.getVideoUrl(currentTrack),
+    [currentTrack]
+  );
+
+  // Cuando cambia de pista, si tiene video asociado pasamos a vista Video automáticamente; si no, salimos de Video.
+  useEffect(() => {
+    if (currentTrack?.video_path) {
+      setStageViewMode('Video');
+    } else {
+      setStageViewMode((prev) =>
+        prev === 'Video' ? (compactMode ? 'Cover' : 'Vinyl') : prev
+      );
+    }
+  }, [currentTrack?.id, currentTrack?.video_path, compactMode]);
+
+  const nextTrack = useMemo(() => {
+    if (playback.queue.length === 0) return null;
+    const idx = playback.current_track_id
+      ? playback.queue.indexOf(playback.current_track_id)
+      : 0;
+    const nextIdx = (Math.max(0, idx) + 1) % playback.queue.length;
+    const nextId = playback.queue[nextIdx];
+    if (nextId === playback.current_track_id && playback.queue.length === 1) return null;
+    return tracks.find((t) => t.id === nextId) ?? null;
+  }, [tracks, playback.queue, playback.current_track_id]);
+
+  const currentCoverDominant = useMemo<[number, number, number]>(() => {
+    if (!currentTrack) return [30, 140, 96];
+    return covers[currentTrack.cover_key]?.dominant_color ?? [30, 140, 96];
+  }, [currentTrack, covers]);
+
+  // Inyectar variables CSS en :root para que los cambios de opacidad, transparencia, blur y paleta ocurran en vivo.
+  useEffect(() => {
+    const root = document.documentElement.style;
+    const accent = appearance.accent_color;
+    root.setProperty('--accent', rgbToHex(accent));
+    root.setProperty('--accent-rgb', rgbTupleStr(accent));
+    root.setProperty('--now-rgb', rgbTupleStr(currentCoverDominant));
+
+    const panelOp = Math.max(0.22, Math.min(1, appearance.panel_opacity ?? 1));
+    const blurAmt = Math.max(0, Math.min(1, appearance.translucent_blur));
+
+    if (appearance.mode === 'DarkOpaque' && panelOp >= 0.99 && !appearance.window_transparency) {
+      const bg = appearance.opaque_bg;
+      const canvas = shiftRgb(bg, -18);
+      const card = shiftRgb(bg, 6);
+      const hover = shiftRgb(bg, 18);
+      const pill = shiftRgb(bg, 17);
+      const input = shiftRgb(bg, 13);
+
+      root.setProperty('--canvas-bg', rgbToHex(canvas));
+      root.setProperty('--panel-bg', rgbToHex(bg));
+      root.setProperty('--card-bg', rgbToHex(card));
+      root.setProperty('--card-hover-bg', rgbToHex(hover));
+      root.setProperty('--pill-bg', rgbToHex(pill));
+      root.setProperty('--input-bg', rgbToHex(input));
+      root.setProperty('--player-bar-bg', rgbToHex(canvas));
+      root.setProperty('--glass-blur', '0px');
+      root.setProperty('--glass-border', 'rgba(255, 255, 255, 0)');
+    } else {
+      const baseColor =
+        appearance.mode === 'DarkOpaque'
+          ? appearance.opaque_bg
+          : appearance.translucent_tint;
+      const effectiveOp =
+        appearance.mode === 'DarkOpaque'
+          ? panelOp
+          : Math.max(0.25, Math.min(0.95, appearance.translucent_opacity));
+      const frostShift = appearance.mode === 'Translucent' ? Math.round(blurAmt * 16) : 0;
+
+      const [tr, tg, tb] = shiftRgb(baseColor, frostShift);
+      const [cr, cg, cb] = shiftRgb(baseColor, frostShift + 14);
+      const [pr, pg, pb] = shiftRgb(baseColor, frostShift + 24);
+      const [br, bg, bb] = shiftRgb(baseColor, -10);
+
+      root.setProperty('--canvas-bg', 'transparent');
+      root.setProperty('--panel-bg', `rgba(${tr}, ${tg}, ${tb}, ${(effectiveOp * 0.82).toFixed(3)})`);
+      root.setProperty('--card-bg', `rgba(${cr}, ${cg}, ${cb}, ${(effectiveOp * 0.56).toFixed(3)})`);
+      root.setProperty(
+        '--card-hover-bg',
+        `rgba(${pr}, ${pg}, ${pb}, ${Math.min(0.92, effectiveOp * 0.76).toFixed(3)})`
+      );
+      root.setProperty('--pill-bg', `rgba(${pr}, ${pg}, ${pb}, ${(effectiveOp * 0.72).toFixed(3)})`);
+      root.setProperty('--input-bg', `rgba(${cr}, ${cg}, ${cb}, ${(effectiveOp * 0.76).toFixed(3)})`);
+      root.setProperty(
+        '--player-bar-bg',
+        `rgba(${br}, ${bg}, ${bb}, ${Math.min(0.95, effectiveOp * 0.88).toFixed(3)})`
+      );
+      root.setProperty(
+        '--glass-blur',
+        `${Math.round((appearance.mode === 'Translucent' ? 8 : 4) + blurAmt * 28)}px`
+      );
+      root.setProperty(
+        '--glass-border',
+        `rgba(255, 255, 255, ${(0.07 + blurAmt * 0.11).toFixed(3)})`
+      );
+    }
+  }, [appearance, currentCoverDominant]);
+
+  const navigate = useCallback((next: MainView) => {
+    setMainView((curr) => {
+      if (JSON.stringify(curr) === JSON.stringify(next)) return curr;
+      setNavBack((b) => [...b, curr]);
+      setNavForward([]);
+      return next;
+    });
+  }, []);
+
+  const goBack = useCallback(() => {
+    setNavBack((b) => {
+      if (b.length === 0) return b;
+      const prev = b[b.length - 1];
+      setNavForward((f) => [...f, mainView]);
+      setMainView(prev);
+      return b.slice(0, -1);
+    });
+  }, [mainView]);
+
+  const goForward = useCallback(() => {
+    setNavForward((f) => {
+      if (f.length === 0) return f;
+      const next = f[f.length - 1];
+      setNavBack((b) => [...b, mainView]);
+      setMainView(next);
+      return f.slice(0, -1);
+    });
+  }, [mainView]);
+
+  const handleEnterCompact = async () => {
+    setStageViewMode((prev) => (prev === 'Vinyl' ? 'Cover' : prev));
+    setCompactMode(true);
+    await surcoBridge.setCompactMode(true);
+  };
+
+  const handleExitCompact = async (targetTab?: RightTab) => {
+    setCompactMode(false);
+    if (alwaysOnTop) {
+      const unpinned = await surcoBridge.setAlwaysOnTop(false);
+      setAlwaysOnTop(unpinned);
+    }
+    if (targetTab) {
+      setRightTab(targetTab);
+      setRightPanelOpen(true);
+    }
+    await surcoBridge.setCompactMode(false);
+  };
+
+  const handleToggleAlwaysOnTop = async () => {
+    const next = await surcoBridge.setAlwaysOnTop(!alwaysOnTop);
+    setAlwaysOnTop(next);
+    showToast(next ? 'Ventana fijada siempre encima' : 'Ventana desfijada');
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (e.key === 'Escape' && focusModalOpen) {
+        setFocusModalOpen(false);
+        return;
+      }
+
+      if (e.key === 'Escape' && compactMode) {
+        void handleExitCompact();
+        return;
+      }
+
+      if (isInput) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        surcoBridge.togglePlayPause().then(setPlayback);
+      } else if (e.key === 'ArrowRight') {
+        surcoBridge.seekTo(playback.position_secs + 5).then(setPlayback);
+      } else if (e.key === 'ArrowLeft') {
+        surcoBridge.seekTo(Math.max(0, playback.position_secs - 5)).then(setPlayback);
+      } else if (e.key.toLowerCase() === 'm') {
+        surcoBridge.setMuted(!playback.muted).then(setPlayback);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [playback.position_secs, playback.muted, focusModalOpen, compactMode]);
+
+  const handleToggleFavorite = async (trackId: number) => {
+    const updated = await surcoBridge.toggleFavorite(trackId);
+    if (!updated) return;
+    setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
+  };
+
+  const handleToggleRightTab = (tab: RightTab) => {
+    if (rightPanelOpen && rightTab === tab) {
+      setRightPanelOpen(false);
+    } else {
+      setRightTab(tab);
+      setRightPanelOpen(true);
+    }
+  };
+
+  const handleChangeCover = async (coverKey: string) => {
+    try {
+      const updated = await surcoBridge.pickCoverImage(coverKey);
+      if (updated) {
+        setCovers(updated);
+        showToast('Portada actualizada');
+      }
+    } catch (err) {
+      showToast(String(err));
+    }
+  };
+
+  const handleResetCover = async (coverKey: string) => {
+    const updated = await surcoBridge.resetCoverImage(coverKey);
+    setCovers(updated);
+    showToast('Portada restaurada');
+  };
+
+  const handlePickTrackCover = async (trackId: number) => {
+    try {
+      const res = await surcoBridge.pickTrackCover(trackId);
+      if (res) {
+        setTracks((prev) => prev.map((t) => (t.id === trackId ? res.track : t)));
+        setCovers(res.covers);
+        showToast('Portada de la canción actualizada');
+      }
+    } catch (err) {
+      showToast(String(err));
+    }
+  };
+
+  const handlePickTrackLyrics = async (trackId: number) => {
+    try {
+      const updated = await surcoBridge.pickTrackLyrics(trackId);
+      if (updated) {
+        setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
+        setStageViewMode('Lyrics');
+        showToast('Letra cargada');
+      }
+    } catch (err) {
+      showToast(String(err));
+    }
+  };
+
+  const handleUpdateTrackLyrics = async (trackId: number, lyrics: string | null) => {
+    const updated = await surcoBridge.updateTrackLyrics(trackId, lyrics);
+    if (updated) {
+      setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
+      showToast('Letra guardada');
+    }
+  };
+
+  const handlePickTrackVideo = async (trackId: number) => {
+    try {
+      const updated = await surcoBridge.pickTrackVideo(trackId);
+      if (updated) {
+        setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
+        setStageViewMode('Video');
+        showToast('Video asociado a la canción');
+      }
+    } catch (err) {
+      showToast(String(err));
+    }
+  };
+
+  const handleClearTrackVideo = async (trackId: number) => {
+    const updated = await surcoBridge.clearTrackVideo(trackId);
+    if (updated) {
+      setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
+      setStageViewMode(compactMode ? 'Cover' : 'Vinyl');
+      showToast('Video desvinculado');
+    }
+  };
+
+  const handleUpdateTrackTheme = async (trackId: number, genre: string, mood: string) => {
+    const updated = await surcoBridge.updateTrackTheme(trackId, genre, mood);
+    if (updated) {
+      setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
+      showToast('Temática actualizada');
+    }
+  };
+
+  const handleExportTrackVideo = async () => {
+    if (!currentTrack || exportingVideo) return;
+    setExportingVideo(true);
+    try {
+      const discPng = turntableRef.current?.captureDiscPng() ?? null;
+      const res = await surcoBridge.exportTrackVideo(
+        currentTrack.id,
+        discPng,
+        currentCoverDominant
+      );
+      if (res) {
+        showToast(res.message);
+      }
+    } catch (err) {
+      showToast(`Error al exportar: ${String(err)}`);
+    } finally {
+      setExportingVideo(false);
+    }
+  };
+
+  const modalTrack = useMemo(
+    () => tracks.find((t) => t.id === addModalTrackId) ?? null,
+    [tracks, addModalTrackId]
+  );
+
+  if (!ready) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-black text-[#a7a7a7]">
+        Cargando tu biblioteca local…
+      </div>
+    );
+  }
+
+  const queueIndex = currentTrack
+    ? Math.max(0, playback.queue.indexOf(currentTrack.id))
+    : 0;
+
+  const openFocusMode = (initialStage?: StageViewMode) => {
+    if (initialStage) {
+      setStageViewMode(initialStage);
+    }
+    setFocusModalOpen(true);
+  };
+
+  if (compactMode) {
+    return (
+      <div
+        className="relative h-screen w-screen overflow-hidden"
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragHovering(true);
+        }}
+        onDragLeave={(e) => {
+          if (e.relatedTarget === null) setDragHovering(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragHovering(false);
+        }}
+      >
+        <CompactPlayer
+          track={currentTrack}
+          cover={currentTrack ? covers[currentTrack.cover_key] : undefined}
+          videoUrl={currentVideoUrl}
+          stageMode={stageViewMode}
+          onStageModeChange={setStageViewMode}
+          vinyl={vinyl}
+          appearance={appearance}
+          isPlaying={playback.is_playing}
+          positionSecs={playback.position_secs}
+          durationSecs={playback.duration_secs}
+          queueIndex={queueIndex}
+          queueTotal={playback.queue.length}
+          shuffleMode={playback.shuffle_mode}
+          alwaysOnTop={alwaysOnTop}
+          exportingVideo={exportingVideo}
+          turntableRef={turntableRef}
+          onExitCompact={(tab) => void handleExitCompact(tab)}
+          onToggleAlwaysOnTop={() => void handleToggleAlwaysOnTop()}
+          onTogglePlayPause={async () => {
+            const snap = await surcoBridge.togglePlayPause();
+            setPlayback(snap);
+          }}
+          onPrev={async () => {
+            const snap = await surcoBridge.playPrev();
+            setPlayback(snap);
+          }}
+          onNext={async () => {
+            const snap = await surcoBridge.playNext();
+            setPlayback(snap);
+          }}
+          onSeek={async (secs) => {
+            const snap = await surcoBridge.seekTo(secs);
+            setPlayback(snap);
+          }}
+          onCycleShuffleMode={async () => {
+            const snap = await surcoBridge.cycleShuffleMode();
+            setPlayback(snap);
+          }}
+          onToggleFavorite={handleToggleFavorite}
+          onPickTrackCover={handlePickTrackCover}
+          onPickTrackLyrics={handlePickTrackLyrics}
+          onUpdateTrackLyrics={handleUpdateTrackLyrics}
+          onPickTrackVideo={handlePickTrackVideo}
+          onClearTrackVideo={handleClearTrackVideo}
+          onExportTrackVideo={handleExportTrackVideo}
+        />
+        <DropOverlay visible={dragHovering} />
+        <Toast message={toastMsg} />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="relative flex h-screen w-screen flex-col overflow-hidden"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragHovering(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.relatedTarget === null) setDragHovering(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragHovering(false);
+      }}
+    >
+      <AmbientBackdrop appearance={appearance} dominantCover={currentCoverDominant} />
+
+      <TopBar
+        canGoBack={navBack.length > 0}
+        canGoForward={navForward.length > 0}
+        onBack={goBack}
+        onForward={goForward}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchInputRef={searchInputRef}
+        onImportFolder={async () => {
+          const res = await surcoBridge.importFolderDialog();
+          if (res) applyImportResult(res);
+        }}
+        rightPanelOpen={rightPanelOpen}
+        activeRightTab={rightTab}
+        onToggleRightTab={handleToggleRightTab}
+        onEnterCompact={() => void handleEnterCompact()}
+        onOpenFocusMode={() => openFocusMode()}
+        onLogoClick={() => navigate({ kind: 'AllSongs' })}
+      />
+
+      {/* Área principal de 3 tarjetas flotantes redondeadas */}
+      <div className="relative z-10 flex min-h-0 flex-1 gap-2 px-2 pb-1">
+        <LeftSidebar
+          tracks={tracks}
+          playlists={playlists}
+          albums={albums}
+          covers={covers}
+          mainView={mainView}
+          libFilter={libFilter}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+          onFilterChange={setLibFilter}
+          onNavigate={navigate}
+          onImportFolder={async () => {
+            const res = await surcoBridge.importFolderDialog();
+            if (res) applyImportResult(res);
+          }}
+          onImportFiles={async () => {
+            const res = await surcoBridge.importFilesDialog();
+            if (res) applyImportResult(res);
+          }}
+          onCreatePlaylist={async (name) => {
+            const next = await surcoBridge.createPlaylist(name);
+            setPlaylists(next);
+            showToast(`Playlist «${name}» creada`);
+          }}
+          onDeletePlaylist={async (id) => {
+            const next = await surcoBridge.deletePlaylist(id);
+            setPlaylists(next);
+            if (mainView.kind === 'PlaylistDetail' && mainView.playlistId === id) {
+              navigate({ kind: 'AllSongs' });
+            }
+          }}
+        />
+
+        <MainContent
+          mainView={mainView}
+          tracks={tracks}
+          playlists={playlists}
+          albums={albums}
+          covers={covers}
+          currentTrack={currentTrack}
+          currentTrackId={playback.current_track_id}
+          isPlaying={playback.is_playing}
+          shuffleMode={playback.shuffle_mode}
+          activeTheme={playback.active_theme}
+          searchQuery={searchQuery}
+          sortBy={sortBy}
+          onSortChange={setSortBy}
+          onPlayQueue={async (ids, startId) => {
+            const target = startId ?? ids[0];
+            if (target === undefined) return;
+            const snap = await surcoBridge.playTrack(target, ids);
+            setPlayback(snap);
+          }}
+          onTogglePlayPause={async () => {
+            const snap = await surcoBridge.togglePlayPause();
+            setPlayback(snap);
+          }}
+          onCycleShuffleMode={async () => {
+            const snap = await surcoBridge.cycleShuffleMode();
+            setPlayback(snap);
+          }}
+          onToggleFavorite={handleToggleFavorite}
+          onOpenAddToPlaylist={(trackId) => setAddModalTrackId(trackId)}
+          onRemoveFromPlaylist={async (playlistId, trackId) => {
+            const next = await surcoBridge.removeTrackFromPlaylist(playlistId, trackId);
+            setPlaylists(next);
+            showToast('Canción quitada de la playlist');
+          }}
+          onDeleteTrack={async (trackId) => {
+            const res = await surcoBridge.deleteTrack(trackId);
+            applyImportResult(res);
+          }}
+          onChangeCover={handleChangeCover}
+          onResetCover={handleResetCover}
+          onOpenFocusMode={openFocusMode}
+          onNavigate={navigate}
+          onImportFolder={async () => {
+            const res = await surcoBridge.importFolderDialog();
+            if (res) applyImportResult(res);
+          }}
+        />
+
+        {rightPanelOpen && (
+          <RightPanel
+            activeTab={rightTab}
+            onTabChange={setRightTab}
+            onClose={() => setRightPanelOpen(false)}
+            currentTrack={currentTrack}
+            nextTrack={nextTrack}
+            videoUrl={currentVideoUrl}
+            stageViewMode={stageViewMode}
+            onStageViewModeChange={setStageViewMode}
+            covers={covers}
+            isPlaying={playback.is_playing}
+            positionSecs={playback.position_secs}
+            progress={
+              playback.duration_secs > 0
+                ? playback.position_secs / playback.duration_secs
+                : 0
+            }
+            shuffleMode={playback.shuffle_mode}
+            activeTheme={playback.active_theme}
+            vinyl={vinyl}
+            appearance={appearance}
+            builtinPresets={builtinPresets}
+            customPresets={customPresets}
+            exportingVideo={exportingVideo}
+            turntableRef={turntableRef}
+            onTogglePlayPause={async () => {
+              const snap = await surcoBridge.togglePlayPause();
+              setPlayback(snap);
+            }}
+            onSeek={async (secs) => {
+              const snap = await surcoBridge.seekTo(secs);
+              setPlayback(snap);
+            }}
+            onToggleFavorite={handleToggleFavorite}
+            onOpenAddToPlaylist={(trackId) => setAddModalTrackId(trackId)}
+            onPlayTrack={async (trackId) => {
+              const snap = await surcoBridge.playTrack(trackId);
+              setPlayback(snap);
+            }}
+            onNavigate={navigate}
+            onPickTrackCover={handlePickTrackCover}
+            onPickTrackLyrics={handlePickTrackLyrics}
+            onPickTrackVideo={handlePickTrackVideo}
+            onClearTrackVideo={handleClearTrackVideo}
+            onUpdateTrackTheme={handleUpdateTrackTheme}
+            onExportTrackVideo={handleExportTrackVideo}
+            onVinylChange={(cfg) => {
+              setVinyl(cfg);
+              surcoBridge.updateVinylConfig(cfg);
+            }}
+            onResetVinyl={async () => {
+              const def = await surcoBridge.resetVinylConfig();
+              setVinyl(def);
+              showToast('Vinilo restaurado por defecto');
+            }}
+            onAppearanceChange={(cfg) => {
+              setAppearance(cfg);
+              surcoBridge.updateAppearanceConfig(cfg);
+            }}
+            onResetAppearance={async () => {
+              const def = await surcoBridge.resetAppearanceConfig();
+              setAppearance(def);
+              showToast('Tema restaurado por defecto');
+            }}
+            onSavePreset={async (name) => {
+              const updated = await surcoBridge.saveCustomPreset(name, appearance);
+              setCustomPresets(updated);
+              showToast(`Preset «${name}» guardado`);
+            }}
+            onDeletePreset={async (name) => {
+              const updated = await surcoBridge.deleteCustomPreset(name);
+              setCustomPresets(updated);
+            }}
+          />
+        )}
+      </div>
+
+      <PlayerBar
+        currentTrack={currentTrack}
+        covers={covers}
+        isPlaying={playback.is_playing}
+        positionSecs={playback.position_secs}
+        durationSecs={playback.duration_secs}
+        volume={playback.volume}
+        muted={playback.muted}
+        shuffleMode={playback.shuffle_mode}
+        activeTheme={playback.active_theme}
+        repeat={playback.repeat}
+        rightPanelOpen={rightPanelOpen}
+        activeRightTab={rightTab}
+        stageViewMode={stageViewMode}
+        onTogglePlayPause={async () => {
+          const snap = await surcoBridge.togglePlayPause();
+          setPlayback(snap);
+        }}
+        onPrev={async () => {
+          const snap = await surcoBridge.playPrev();
+          setPlayback(snap);
+        }}
+        onNext={async () => {
+          const snap = await surcoBridge.playNext();
+          setPlayback(snap);
+        }}
+        onSeek={async (secs) => {
+          const snap = await surcoBridge.seekTo(secs);
+          setPlayback(snap);
+        }}
+        onVolumeChange={async (vol) => {
+          const snap = await surcoBridge.setVolume(vol);
+          setPlayback(snap);
+        }}
+        onToggleMuted={async () => {
+          const snap = await surcoBridge.setMuted(!playback.muted);
+          setPlayback(snap);
+        }}
+        onCycleShuffleMode={async () => {
+          const snap = await surcoBridge.cycleShuffleMode();
+          setPlayback(snap);
+        }}
+        onCycleRepeat={async () => {
+          const snap = await surcoBridge.cycleRepeat();
+          setPlayback(snap);
+        }}
+        onToggleFavorite={handleToggleFavorite}
+        onToggleLyrics={() => {
+          if (rightPanelOpen && rightTab === 'NowPlaying' && stageViewMode === 'Lyrics') {
+            setStageViewMode('Vinyl');
+          } else {
+            setRightTab('NowPlaying');
+            setRightPanelOpen(true);
+            setStageViewMode('Lyrics');
+          }
+        }}
+        onToggleRightPanel={() => {
+          if (rightPanelOpen && rightTab === 'NowPlaying') {
+            setRightPanelOpen(false);
+          } else {
+            setRightTab('NowPlaying');
+            setRightPanelOpen(true);
+          }
+        }}
+        onEnterCompact={() => void handleEnterCompact()}
+        onOpenFocusMode={openFocusMode}
+        onNavigate={navigate}
+      />
+
+      {modalTrack && (
+        <AddToPlaylistModal
+          track={modalTrack}
+          playlists={playlists}
+          onSelectPlaylist={async (playlistId, trackId) => {
+            const next = await surcoBridge.addTrackToPlaylist(playlistId, trackId);
+            setPlaylists(next);
+            setAddModalTrackId(null);
+            showToast('Añadida a la playlist');
+          }}
+          onCreateAndAdd={async (name, trackId) => {
+            const afterCreate = await surcoBridge.createPlaylist(name);
+            const created = afterCreate[afterCreate.length - 1];
+            if (created) {
+              const finalPls = await surcoBridge.addTrackToPlaylist(created.id, trackId);
+              setPlaylists(finalPls);
+              showToast(`Añadida a «${name}»`);
+            }
+            setAddModalTrackId(null);
+          }}
+          onClose={() => setAddModalTrackId(null)}
+        />
+      )}
+
+      {focusModalOpen && (
+        <FocusCanvasModal
+          track={currentTrack}
+          cover={currentTrack ? covers[currentTrack.cover_key] : undefined}
+          nextTrack={nextTrack}
+          nextCover={nextTrack ? covers[nextTrack.cover_key] : undefined}
+          videoUrl={currentVideoUrl}
+          stageMode={stageViewMode}
+          onStageModeChange={setStageViewMode}
+          vinyl={vinyl}
+          accentColor={appearance.accent_color}
+          isPlaying={playback.is_playing}
+          positionSecs={playback.position_secs}
+          durationSecs={playback.duration_secs}
+          progress={
+            playback.duration_secs > 0
+              ? playback.position_secs / playback.duration_secs
+              : 0
+          }
+          muted={playback.muted}
+          shuffleMode={playback.shuffle_mode}
+          exportingVideo={exportingVideo}
+          onTogglePlayPause={async () => {
+            const snap = await surcoBridge.togglePlayPause();
+            setPlayback(snap);
+          }}
+          onPrev={async () => {
+            const snap = await surcoBridge.playPrev();
+            setPlayback(snap);
+          }}
+          onNext={async () => {
+            const snap = await surcoBridge.playNext();
+            setPlayback(snap);
+          }}
+          onSeek={async (secs) => {
+            const snap = await surcoBridge.seekTo(secs);
+            setPlayback(snap);
+          }}
+          onToggleMuted={async () => {
+            const snap = await surcoBridge.setMuted(!playback.muted);
+            setPlayback(snap);
+          }}
+          onCycleShuffleMode={async () => {
+            const snap = await surcoBridge.cycleShuffleMode();
+            setPlayback(snap);
+          }}
+          onToggleFavorite={handleToggleFavorite}
+          onOpenAddToPlaylist={(trackId) => setAddModalTrackId(trackId)}
+          onPickTrackCover={handlePickTrackCover}
+          onPickTrackLyrics={handlePickTrackLyrics}
+          onPickTrackVideo={handlePickTrackVideo}
+          onClearTrackVideo={handleClearTrackVideo}
+          onOpenRightTab={(tab) => {
+            setRightTab(tab);
+            setRightPanelOpen(true);
+          }}
+          onExportVideo={handleExportTrackVideo}
+          onClose={() => setFocusModalOpen(false)}
+        />
+      )}
+
+      <DropOverlay visible={dragHovering} />
+      <Toast message={toastMsg} />
+    </div>
+  );
+}
+
+export default App;
