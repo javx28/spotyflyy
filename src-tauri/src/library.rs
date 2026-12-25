@@ -3,12 +3,13 @@
 use crate::model::{AlbumGroup, CoverPayload, Playlist, Track};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
-use image::{ImageFormat, RgbaImage};
+use image::{codecs::jpeg::JpegEncoder, ImageFormat, RgbImage, RgbaImage};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey};
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashMap};
-use std::io::Cursor;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use walkdir::WalkDir;
@@ -47,14 +48,14 @@ pub fn is_supported_video(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Resultado de importar una pista: metadatos + posible carátula decodificada.
+/// Resultado de importar una pista: metadatos + posible carátula ya preparada.
 pub struct ImportedTrack {
     pub track: Track,
-    pub cover_image: Option<RgbaImage>,
+    pub cover: Option<CoverPayload>,
 }
 
-/// Escanea una lista de archivos o carpetas de audio/video y lee sus metadatos locales.
-pub fn import_paths(paths: &[PathBuf], next_id: &mut u64) -> Vec<ImportedTrack> {
+/// Archivos de audio y video que hay en esas rutas, entrando en las carpetas.
+pub fn find_media(paths: &[PathBuf]) -> Vec<PathBuf> {
     let mut media_files = Vec::new();
     for p in paths {
         if p.is_dir() {
@@ -70,7 +71,11 @@ pub fn import_paths(paths: &[PathBuf], next_id: &mut u64) -> Vec<ImportedTrack> 
     }
     media_files.sort();
     media_files.dedup();
+    media_files
+}
 
+/// Lee los datos y la portada de cada archivo.
+pub fn read_media(media_files: Vec<PathBuf>, next_id: &mut u64) -> Vec<ImportedTrack> {
     let mut imported = Vec::with_capacity(media_files.len());
     for file_path in media_files {
         if is_supported_video(&file_path) {
@@ -113,9 +118,10 @@ pub fn read_track_metadata(path: &Path, next_id: &mut u64) -> Option<ImportedTra
     let mut bitrate_kbps = None;
     let mut track_number = None;
     let mut year = None;
-    let mut cover_image = None;
-    let mut has_embedded_cover = false;
+    let mut cover = None;
+    let mut embedded_key = None;
     let mut lyrics = None;
+    let mut album_artist = None;
 
     if let Ok(tagged_file) = Probe::open(path).and_then(|p| p.read()) {
         let props = tagged_file.properties();
@@ -156,10 +162,11 @@ pub fn read_track_metadata(path: &Path, next_id: &mut u64) -> Option<ImportedTra
             }
             track_number = tag.track();
             year = tag.year();
+            album_artist = album_artist_of(tag);
 
             if let Some(pic) = tag.pictures().first() {
-                cover_image = decode_cover_bytes(pic.data());
-                has_embedded_cover = cover_image.is_some();
+                cover = cover_from_bytes(pic.data());
+                embedded_key = cover.is_some().then(|| embedded_cover_key(pic.data()));
             }
         }
     }
@@ -176,20 +183,16 @@ pub fn read_track_metadata(path: &Path, next_id: &mut u64) -> Option<ImportedTra
         lyrics = find_sibling_lyrics(path);
     }
 
-    if cover_image.is_none() {
-        cover_image = find_folder_cover(path);
+    if cover.is_none() {
+        cover = find_folder_cover(path);
     }
 
     let sibling_video = find_sibling_video(path);
     let id = *next_id;
     *next_id += 1;
 
-    // Si la pista tiene su propia imagen incrustada, usa clave propia por canción para que cada tema conserve su portada.
-    let cover_key = if has_embedded_cover {
-        format!("track::{id}")
-    } else {
-        format!("album::{}::{}", album.to_lowercase(), artist.to_lowercase())
-    };
+    let cover_key = embedded_key
+        .unwrap_or_else(|| format!("album::{}::{}", album.to_lowercase(), artist.to_lowercase()));
 
     let track = Track {
         id,
@@ -211,9 +214,23 @@ pub fn read_track_metadata(path: &Path, next_id: &mut u64) -> Option<ImportedTra
         bit_depth,
         bitrate_kbps,
         lyrics,
+        album_artist,
     };
 
-    Some(ImportedTrack { track, cover_image })
+    Some(ImportedTrack { track, cover })
+}
+
+/// Artista del álbum, si el archivo lo trae.
+fn album_artist_of(tag: &lofty::tag::Tag) -> Option<String> {
+    let name = tag.get_string(&ItemKey::AlbumArtist)?.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// Las canciones de un disco llevan la misma imagen: con la misma clave se prepara y se envía una vez.
+fn embedded_cover_key(bytes: &[u8]) -> String {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    format!("img::{:016x}", hasher.finish())
 }
 
 /// Importa un archivo de video local extrayendo su audio cacheado (para Symphonia) y miniatura con FFmpeg.
@@ -236,7 +253,7 @@ fn read_video_track_metadata(path: &Path, next_id: &mut u64) -> Option<ImportedT
         .to_ascii_uppercase();
 
     let duration_secs = probe_video_duration(path).unwrap_or(180.0);
-    let cover_image = extract_video_frame(path).or_else(|| find_folder_cover(path));
+    let cover = extract_video_frame(path).or_else(|| find_folder_cover(path));
     let audio_path = ensure_video_audio_cache(path)?;
     let lyrics = find_sibling_lyrics(path);
 
@@ -267,9 +284,10 @@ fn read_video_track_metadata(path: &Path, next_id: &mut u64) -> Option<ImportedT
         bit_depth: None,
         bitrate_kbps: Some(256),
         lyrics,
+        album_artist: None,
     };
 
-    Some(ImportedTrack { track, cover_image })
+    Some(ImportedTrack { track, cover })
 }
 
 /// Título y artista guardados dentro del video, si los trae.
@@ -334,12 +352,12 @@ fn probe_video_duration(path: &Path) -> Option<f64> {
         .filter(|d| *d > 0.0)
 }
 
-fn extract_video_frame(path: &Path) -> Option<RgbaImage> {
+fn extract_video_frame(path: &Path) -> Option<CoverPayload> {
     let tmp = std::env::temp_dir().join(format!("surco_thumb_{}.png", std::process::id()));
     let status = Command::new("ffmpeg")
         .args(["-y", "-ss", "1.0", "-i"])
         .arg(path)
-        .args(["-frames:v", "1", "-vf", "scale=320:-1"])
+        .args(["-frames:v", "1", "-vf", "scale=640:-2"])
         .arg(&tmp)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -348,7 +366,7 @@ fn extract_video_frame(path: &Path) -> Option<RgbaImage> {
     let img = if status.success() {
         std::fs::read(&tmp)
             .ok()
-            .and_then(|bytes| decode_cover_bytes(&bytes))
+            .and_then(|bytes| cover_from_bytes(&bytes))
     } else {
         None
     };
@@ -390,7 +408,7 @@ fn ensure_video_audio_cache(video_path: &Path) -> Option<PathBuf> {
 }
 
 /// Busca archivos comunes de carátula dentro de la carpeta del archivo de audio.
-fn find_folder_cover(audio_path: &Path) -> Option<RgbaImage> {
+fn find_folder_cover(audio_path: &Path) -> Option<CoverPayload> {
     let dir = audio_path.parent()?;
     const CANDIDATES: &[&str] = &[
         "cover.jpg",
@@ -407,8 +425,8 @@ fn find_folder_cover(audio_path: &Path) -> Option<RgbaImage> {
         let candidate = dir.join(name);
         if candidate.is_file() {
             if let Ok(bytes) = std::fs::read(&candidate) {
-                if let Some(img) = decode_cover_bytes(&bytes) {
-                    return Some(img);
+                if let Some(cover) = cover_from_bytes(&bytes) {
+                    return Some(cover);
                 }
             }
         }
@@ -416,21 +434,49 @@ fn find_folder_cover(audio_path: &Path) -> Option<RgbaImage> {
     None
 }
 
-/// Decodifica bytes de imagen (JPG/PNG/WEBP/BMP) y la redimensiona a máximo 320×320.
-pub fn decode_cover_bytes(bytes: &[u8]) -> Option<RgbaImage> {
-    let dyn_img = image::load_from_memory(bytes).ok()?;
-    let resized = dyn_img.resize_to_fill(320, 320, image::imageops::FilterType::Triangle);
-    Some(resized.to_rgba8())
+/// Lado máximo de una portada: basta para verla grande en pantallas de alta densidad.
+const COVER_SIDE: u32 = 640;
+
+/// Prepara una imagen (JPG/PNG/WEBP/BMP) como portada cuadrada.
+pub fn cover_from_bytes(bytes: &[u8]) -> Option<CoverPayload> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let side = img.width().min(img.height()).min(COVER_SIDE);
+    // Un JPEG ya cuadrado, del tamaño justo y ligero se usa tal cual, sin perder calidad.
+    let as_is = bytes.len() < 200_000
+        && img.width() == side
+        && img.height() == side
+        && image::guess_format(bytes).is_ok_and(|f| f == ImageFormat::Jpeg);
+    if as_is {
+        return Some(CoverPayload {
+            data_url: jpeg_data_url(bytes),
+            dominant_color: compute_dominant_color(&img.to_rgb8()),
+        });
+    }
+    encode_cover(&img.resize_to_fill(side, side, image::imageops::FilterType::Triangle).to_rgb8())
+}
+
+fn encode_cover(img: &RgbImage) -> Option<CoverPayload> {
+    let mut jpeg = Vec::new();
+    JpegEncoder::new_with_quality(&mut jpeg, 88).encode_image(img).ok()?;
+    Some(CoverPayload {
+        data_url: jpeg_data_url(&jpeg),
+        dominant_color: compute_dominant_color(img),
+    })
+}
+
+fn jpeg_data_url(jpeg: &[u8]) -> String {
+    format!("data:image/jpeg;base64,{}", BASE64.encode(jpeg))
 }
 
 /// Agrupa las pistas en discos/álbumes ordenados alfabéticamente.
 pub fn group_albums(tracks: &[Track]) -> Vec<AlbumGroup> {
     let mut map: BTreeMap<(String, String), AlbumGroup> = BTreeMap::new();
     for track in tracks {
-        let key = (track.album.to_lowercase(), track.artist.to_lowercase());
+        let artist = track.album_artist.as_ref().unwrap_or(&track.artist);
+        let key = (track.album.to_lowercase(), artist.to_lowercase());
         let entry = map.entry(key).or_insert_with(|| AlbumGroup {
             name: track.album.clone(),
-            artist: track.artist.clone(),
+            artist: artist.clone(),
             year: track.year,
             cover_key: track.cover_key.clone(),
             track_ids: Vec::new(),
@@ -471,6 +517,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
                 "[00:00.00] Luces bajas sobre el estudio\n[00:14.00] La aguja encuentra el primer surco\n[00:32.00] Bruma de medianoche en cada acorde\n[00:54.00] El tiempo gira a treinta y tres por minuto\n[01:18.00] Entre sombras suaves respira el saxo\n[01:46.00] Cada nota queda suspendida en el cristal\n[02:18.00] Silencio cálido antes del final"
                     .to_string(),
             ),
+            album_artist: None,
         },
         Track {
             id: 2,
@@ -495,6 +542,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
                 "[00:00.00] Reflejos de plata cruzan la ventana\n[00:22.00] El contrabajo marca un pulso lento\n[00:48.00] Luz sobre el cristal de madrugada\n[01:20.00] Todo lo demás permanece quieto"
                     .to_string(),
             ),
+            album_artist: None,
         },
         Track {
             id: 3,
@@ -519,6 +567,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
                 "[00:00.00] Gotas finas sobre el zinc\n[00:20.00] Hojas abiertas en el cuaderno\n[00:50.00] Lluvia en la terraza y café tibio\n[01:28.00] Cinta rodando sin apuro"
                     .to_string(),
             ),
+            album_artist: None,
         },
         Track {
             id: 4,
@@ -540,6 +589,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
             bit_depth: None,
             bitrate_kbps: Some(320),
             lyrics: None,
+            album_artist: None,
         },
         Track {
             id: 5,
@@ -564,6 +614,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
                 "[00:00.00] Última franja naranja en la línea del cielo\n[00:35.00] Armónicos largos sobre madera resonante\n[01:15.00] Horizonte de cobre y calma absoluta"
                     .to_string(),
             ),
+            album_artist: None,
         },
         Track {
             id: 6,
@@ -585,6 +636,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
             bit_depth: Some(24),
             bitrate_kbps: Some(2304),
             lyrics: None,
+            album_artist: None,
         },
         Track {
             id: 7,
@@ -606,6 +658,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
             bit_depth: None,
             bitrate_kbps: Some(256),
             lyrics: None,
+            album_artist: None,
         },
         Track {
             id: 8,
@@ -627,6 +680,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
             bit_depth: None,
             bitrate_kbps: Some(256),
             lyrics: None,
+            album_artist: None,
         },
     ];
 
@@ -646,7 +700,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
     (tracks, playlists)
 }
 
-/// Caché de carátulas codificadas en Data URL PNG junto a su color dominante.
+/// Caché de carátulas codificadas en Data URL junto a su color dominante.
 pub struct CoverStore {
     entries: HashMap<String, CoverPayload>,
 }
@@ -664,18 +718,9 @@ impl CoverStore {
         }
     }
 
-    /// Inserta una carátula real o personalizada, codificándola a PNG base64.
-    pub fn insert_image(&mut self, key: String, img: RgbaImage) {
-        let dominant_color = compute_dominant_color(&img);
-        if let Some(data_url) = encode_rgba_data_url(&img) {
-            self.entries.insert(
-                key,
-                CoverPayload {
-                    data_url,
-                    dominant_color,
-                },
-            );
-        }
+    /// Guarda una carátula real o personalizada.
+    pub fn insert(&mut self, key: String, cover: CoverPayload) {
+        self.entries.insert(key, cover);
     }
 
     /// Elimina una entrada de la caché (útil al restaurar una portada personalizada).
@@ -690,8 +735,8 @@ impl CoverStore {
                 continue;
             }
             if let Ok(bytes) = std::fs::read(path) {
-                if let Some(img) = decode_cover_bytes(&bytes) {
-                    self.insert_image(key.clone(), img);
+                if let Some(cover) = cover_from_bytes(&bytes) {
+                    self.insert(key.clone(), cover);
                 }
             }
         }
@@ -702,13 +747,9 @@ impl CoverStore {
         if let Some(payload) = self.entries.get(key) {
             return payload.clone();
         }
-        let generated = generate_procedural_cover(key, 256);
-        let dominant_color = compute_dominant_color(&generated);
-        let data_url = encode_rgba_data_url(&generated).unwrap_or_default();
-        let payload = CoverPayload {
-            data_url,
-            dominant_color,
-        };
+        let generated = generate_procedural_cover(key, 512);
+        let payload = encode_cover(&image::DynamicImage::ImageRgba8(generated).to_rgb8())
+            .expect("Portada generada válida");
         self.entries.insert(key.to_string(), payload.clone());
         payload
     }
@@ -749,31 +790,21 @@ impl CoverStore {
             if let Ok(tagged) = Probe::open(path).and_then(|p| p.read()) {
                 let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
                 if let Some(pic) = tag.and_then(|t| t.pictures().first()) {
-                    if let Some(img) = decode_cover_bytes(pic.data()) {
-                        self.insert_image(track.cover_key.clone(), img);
+                    if let Some(cover) = cover_from_bytes(pic.data()) {
+                        self.insert(track.cover_key.clone(), cover);
                         continue;
                     }
                 }
             }
-            if let Some(img) = find_folder_cover(path) {
-                self.insert_image(track.cover_key.clone(), img);
+            if let Some(cover) = find_folder_cover(path) {
+                self.insert(track.cover_key.clone(), cover);
             }
         }
     }
 }
 
-/// Codifica una imagen RGBA a `data:image/png;base64,...`.
-fn encode_rgba_data_url(img: &RgbaImage) -> Option<String> {
-    let mut buf = Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgba8(img.clone())
-        .write_to(&mut buf, ImageFormat::Png)
-        .ok()?;
-    let encoded = BASE64.encode(buf.into_inner());
-    Some(format!("data:image/png;base64,{encoded}"))
-}
-
 /// Calcula un color promedio saturado representativo de la carátula.
-pub fn compute_dominant_color(img: &RgbaImage) -> [u8; 3] {
+pub fn compute_dominant_color(img: &RgbImage) -> [u8; 3] {
     let mut r_sum = 0.0f64;
     let mut g_sum = 0.0f64;
     let mut b_sum = 0.0f64;

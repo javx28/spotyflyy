@@ -3,6 +3,9 @@
 
 import { useEffect, useState } from 'react';
 
+/// Claridad media máxima del fondo, de 0 a 255.
+const MAX_LIGHT = 96;
+
 /// Encoge la portada a unos pocos píxeles y la amplía, siempre a la mitad o al doble: así se funde sin filtros.
 async function soften(url: string, amount: number): Promise<string> {
   const img = new Image();
@@ -22,6 +25,19 @@ async function soften(url: string, amount: number): Promise<string> {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(from, 0, 0, size, size);
     from = canvas;
+  }
+
+  // Una portada muy clara o muy viva se oscurece hasta que el texto blanco se lea encima.
+  const ctx = canvas.getContext('2d')!;
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  let light = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    light += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+  }
+  light /= data.length / 4;
+  if (light > MAX_LIGHT) {
+    ctx.fillStyle = `rgb(0 0 0 / ${1 - MAX_LIGHT / light})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
   return canvas.toDataURL('image/jpeg', 0.9);
 }

@@ -35,23 +35,16 @@
 :root {
   --canvas-bg: #000000;
   --panel-bg: #121212;
-  --elevated-bg: #1c1c1c;
   --card-bg: #181818;
   --card-hover-bg: #242424;
   --pill-bg: #232323;
-  --pill-hover-bg: #2f2f2f;
   --input-bg: #1f1f1f;
   --main-bg: #121212;
   --glass-border: rgba(255, 255, 255, 0);
-  --glass-border-strong: rgba(255, 255, 255, 0.14);
-  --glass-blur: 0px;
   --accent: #1ed760;
   --accent-rgb: 30, 215, 96;
-  --hero-rgb: 18, 128, 72;
-  --now-rgb: 224, 122, 95;
+  --accent-ink: #0b0d10;
   --text-primary: #ffffff;
-  --text-secondary: #b3b3b3;
-  --text-muted: #7a7a7a;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -85,13 +78,17 @@ body,
   background-color: var(--panel-bg);
   border-radius: 14px;
   border: 1px solid var(--glass-border);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+  /* Sin backdrop-filter: el fondo ya viene difuminado y repetirlo gasta procesador en cada cuadro */
   transition:
     width 340ms var(--ease-out),
     background-color 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94),
-    border-color 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94),
-    backdrop-filter 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    border-color 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+/* Botón del color del tema; el texto es negro o blanco según cuál se lea mejor encima */
+.surco-accent {
+  background-color: var(--accent);
+  color: var(--accent-ink);
 }
 
 /* Zona central: directa sobre el fondo en Glass, tarjeta lisa en Sólido */
@@ -162,96 +159,10 @@ body,
   transform: scale(0.97);
 }
 
-/* Scrollbar delgada y discreta estilo escritorio oscuro */
+/* Barra de desplazamiento fina. Con el color transparente, WebKitGTK dibuja un contorno hueco */
 .surco-scroll {
   scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-  transition: scrollbar-color 200ms;
-}
-
-/* La barra solo aparece al pasar por encima */
-.surco-scroll:hover {
-  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
-}
-
-.surco-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.surco-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.surco-scroll::-webkit-scrollbar-thumb {
-  background-color: transparent;
-  border-radius: 9999px;
-}
-
-.surco-scroll:hover::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.34);
-}
-
-/* Ecualizador animado de 3 barras */
-@keyframes eqBar1 {
-  0%, 100% { transform: scaleY(0.28); }
-  45% { transform: scaleY(0.96); }
-  75% { transform: scaleY(0.46); }
-}
-
-@keyframes eqBar2 {
-  0%, 100% { transform: scaleY(0.92); }
-  40% { transform: scaleY(0.32); }
-  70% { transform: scaleY(0.78); }
-}
-
-@keyframes eqBar3 {
-  0%, 100% { transform: scaleY(0.45); }
-  35% { transform: scaleY(0.98); }
-  80% { transform: scaleY(0.24); }
-}
-
-.eq-bar {
-  transform-origin: bottom center;
-  border-radius: 1.5px;
-  background-color: var(--accent);
-}
-
-.eq-bar-1 {
-  animation: eqBar1 0.85s ease-in-out infinite;
-}
-
-.eq-bar-2 {
-  animation: eqBar2 0.72s ease-in-out infinite;
-}
-
-.eq-bar-3 {
-  animation: eqBar3 0.94s ease-in-out infinite;
-}
-
-/* Barras laterales simétricas suaves para la Vista Inmersiva */
-@keyframes wavePulse {
-  0%, 100% { transform: scaleY(0.45); opacity: 0.25; }
-  50% { transform: scaleY(1); opacity: 0.55; }
-}
-
-.wave-bar {
-  width: 3px;
-  border-radius: 9999px;
-  background-color: rgba(255, 255, 255, 0.35);
-  transform-origin: center;
-}
-
-.wave-bar-playing.wave-bar-1 {
-  animation: wavePulse 1.15s ease-in-out infinite;
-}
-
-.wave-bar-playing.wave-bar-2 {
-  animation: wavePulse 0.92s ease-in-out 0.18s infinite;
-}
-
-.wave-bar-playing.wave-bar-3 {
-  animation: wavePulse 1.28s ease-in-out 0.34s infinite;
+  scrollbar-color: rgba(255, 255, 255, 0.26) transparent;
 }
 
 /* Barra de progreso y volumen estilo Spotify con aparición animada del knob en hover */
@@ -276,14 +187,8 @@ body,
   height: 100%;
   border-radius: 9999px;
   background-color: #ffffff;
-  /* El reloj llega cada 140 ms: la barra se desliza entre un aviso y el siguiente */
-  transition:
-    width 160ms linear,
-    background-color 160ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
-}
-
-.spotify-slider-track.dragging .spotify-slider-fill {
-  transition: none;
+  /* Sin transición de ancho: cada aviso del reloj mueve menos de medio píxel */
+  transition: background-color 160ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 .spotify-slider-track:hover .spotify-slider-fill,
@@ -312,6 +217,33 @@ body,
 .spotify-slider-track.dragging .spotify-slider-knob {
   opacity: 1;
   transform: translateY(-50%) scale(1);
+}
+
+/* Volumen: a la vista si cabe; si no, encima del altavoz al pasar por él */
+@media (max-width: 900px) {
+  .surco-volume {
+    position: absolute;
+    right: -8px;
+    bottom: calc(100% + 2px);
+    width: 132px;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background-color: rgba(38, 38, 41, 0.98);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    padding: 7px 16px;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(4px);
+    transition:
+      opacity 160ms ease-out,
+      transform 180ms var(--ease-out);
+  }
+
+  .group\/vol:is(:hover, :focus-within) .surco-volume {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
 }
 
 /* Sliders compactos para los editores de vinilo y apariencia */
@@ -380,10 +312,6 @@ input[type="range"].editor-range::-webkit-slider-thumb:hover {
   mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent);
 }
 
-.surco-progress {
-  transition: transform 160ms linear;
-}
-
 @keyframes songIn {
   from { opacity: 0; transform: scale(0.965); }
 }
@@ -422,6 +350,9 @@ input[type="range"].editor-range::-webkit-slider-thumb:hover {
 
 .row-in {
   animation: rowIn 420ms var(--ease-out) backwards;
+  /* Las filas que no se ven no se dibujan: las bibliotecas grandes abren igual de rápido */
+  content-visibility: auto;
+  contain-intrinsic-height: 56px;
 }
 
 /* --- Cambios de vista --- */

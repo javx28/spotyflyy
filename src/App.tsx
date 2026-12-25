@@ -8,6 +8,7 @@ import { LeftSidebar } from './components/LeftSidebar';
 import { MainContent } from './components/MainContent';
 import {
   AddToPlaylistModal,
+  ConfirmModal,
   DropOverlay,
   FocusCanvasModal,
   LyricsModal,
@@ -38,6 +39,8 @@ import type {
 import {
   defaultAppearanceConfig,
   defaultVinylConfig,
+  inAlbum,
+  inkFor,
   rgbToHex,
   rgbTupleStr,
   shiftRgb,
@@ -48,6 +51,14 @@ const TONE_KEY = 'surco.songTone';
 
 /// Último estilo de canción que eligió el usuario.
 const savedStage = () => (localStorage.getItem(STAGE_KEY) ?? 'Vinyl') as StageViewMode;
+
+interface Nav {
+  back: MainView[];
+  view: MainView;
+  forward: MainView[];
+}
+
+const HOME: MainView = { kind: 'AllSongs' };
 
 export function App() {
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -73,9 +84,8 @@ export function App() {
     has_error: false,
   });
 
-  const [mainView, setMainView] = useState<MainView>({ kind: 'AllSongs' });
-  const [navBack, setNavBack] = useState<MainView[]>([]);
-  const [navForward, setNavForward] = useState<MainView[]>([]);
+  const [nav, setNav] = useState<Nav>({ back: [], view: HOME, forward: [] });
+  const mainView = nav.view;
   const [libFilter, setLibFilter] = useState<LibraryFilter>('All');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [rightTab, setRightTab] = useState<RightTab>('NowPlaying');
@@ -96,6 +106,12 @@ export function App() {
   const [sortBy, setSortBy] = useState<SortBy>('Title');
   const [addModalTrackId, setAddModalTrackId] = useState<number | null>(null);
   const [dragHovering, setDragHovering] = useState(false);
+  const [confirm, setConfirm] = useState<{
+    title: string;
+    body: string;
+    action: string;
+    run: () => void;
+  } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [youtubeOpen, setYoutubeOpen] = useState(false);
@@ -105,6 +121,8 @@ export function App() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const turntableRef = useRef<VinylTurntableHandle>(null);
   const toastTimerRef = useRef<number | null>(null);
+  /// Estilo al que se vuelve al ocultar la letra.
+  const beforeLyricsRef = useRef<StageViewMode>('Vinyl');
 
   // En ventana angosta la biblioteca se pliega sola para dejar sitio a las canciones.
   useEffect(() => {
@@ -130,7 +148,7 @@ export function App() {
       setTracks(res.tracks);
       setPlaylists(res.playlists);
       setAlbums(res.albums);
-      setCovers(res.covers);
+      setCovers((prev) => ({ ...prev, ...res.covers })); // solo llegan las que cambiaron
       setPlayback(res.playback);
       if (res.message) showToast(res.message);
     },
@@ -159,8 +177,8 @@ export function App() {
       // Parámetros opcionales de vista previa web para inspección rápida de estados
       const params = new URLSearchParams(window.location.search);
       const viewParam = params.get('view');
-      if (viewParam === 'albums') setMainView({ kind: 'Albums' });
-      if (viewParam === 'favorites') setMainView({ kind: 'Favorites' });
+      if (viewParam === 'albums') setNav((n) => ({ ...n, view: { kind: 'Albums' } }));
+      if (viewParam === 'favorites') setNav((n) => ({ ...n, view: { kind: 'Favorites' } }));
       if (params.get('sidebar') === 'collapsed') {
         setSidebarCollapsed(true);
       }
@@ -187,7 +205,11 @@ export function App() {
 
       unlisten = await surcoBridge.subscribeEvents({
         onPlaybackTick: (snap) => {
-          if (active) setPlayback(snap);
+          if (!active) return;
+          setPlayback(snap);
+          if (snap.has_error) {
+            showToast('No pude abrir la canción. ¿Moviste o borraste el archivo?');
+          }
         },
         onLibraryImported: (res) => {
           if (active) applyImportResult(res);
@@ -202,7 +224,7 @@ export function App() {
       active = false;
       unlisten?.();
     };
-  }, [applyImportResult]);
+  }, [applyImportResult, showToast]);
 
   const currentTrack = useMemo(
     () => tracks.find((t) => t.id === playback.current_track_id) ?? null,
@@ -225,8 +247,12 @@ export function App() {
     }
   }, [currentTrack?.id, currentTrack?.video_path]);
 
+  // En aleatorio se elige al terminar la que suena: todavía no hay una siguiente que enseñar.
   const nextTrack = useMemo(() => {
     if (playback.queue.length === 0) return null;
+    if (playback.shuffle_mode !== 'Off' || playback.repeat === 'One') return null;
+    const last = playback.queue[playback.queue.length - 1];
+    if (playback.repeat === 'Off' && playback.current_track_id === last) return null;
     const idx = playback.current_track_id
       ? playback.queue.indexOf(playback.current_track_id)
       : 0;
@@ -234,7 +260,7 @@ export function App() {
     const nextId = playback.queue[nextIdx];
     if (nextId === playback.current_track_id && playback.queue.length === 1) return null;
     return tracks.find((t) => t.id === nextId) ?? null;
-  }, [tracks, playback.queue, playback.current_track_id]);
+  }, [tracks, playback.queue, playback.current_track_id, playback.shuffle_mode, playback.repeat]);
 
   const currentCoverDominant = useMemo<[number, number, number]>(() => {
     if (!currentTrack) return [30, 140, 96];
@@ -247,7 +273,7 @@ export function App() {
     const accent = appearance.accent_color;
     root.setProperty('--accent', rgbToHex(accent));
     root.setProperty('--accent-rgb', rgbTupleStr(accent));
-    root.setProperty('--now-rgb', rgbTupleStr(currentCoverDominant));
+    root.setProperty('--accent-ink', inkFor(accent));
 
     const panelOp = Math.max(0.22, Math.min(1, appearance.panel_opacity ?? 1));
     const blurAmt = Math.max(0, Math.min(1, appearance.translucent_blur));
@@ -267,7 +293,6 @@ export function App() {
       root.setProperty('--card-hover-bg', rgbToHex(hover));
       root.setProperty('--pill-bg', rgbToHex(pill));
       root.setProperty('--input-bg', rgbToHex(input));
-      root.setProperty('--glass-blur', '0px');
       root.setProperty('--glass-border', 'rgba(255, 255, 255, 0)');
     } else {
       const baseColor =
@@ -295,15 +320,11 @@ export function App() {
       root.setProperty('--pill-bg', `rgba(${pr}, ${pg}, ${pb}, ${(effectiveOp * 0.72).toFixed(3)})`);
       root.setProperty('--input-bg', `rgba(${cr}, ${cg}, ${cb}, ${(effectiveOp * 0.76).toFixed(3)})`);
       root.setProperty(
-        '--glass-blur',
-        `${Math.round((appearance.mode === 'Translucent' ? 8 : 4) + blurAmt * 28)}px`
-      );
-      root.setProperty(
         '--glass-border',
         `rgba(255, 255, 255, ${(0.05 + blurAmt * 0.04).toFixed(3)})`
       );
     }
-  }, [appearance, currentCoverDominant]);
+  }, [appearance]);
 
   // El video se activa solo con las canciones que lo tienen: no cuenta como estilo elegido.
   const pickStage = (mode: StageViewMode) => {
@@ -311,34 +332,39 @@ export function App() {
     setStageViewMode(mode);
   };
 
+  // La búsqueda filtra la vista actual: al ir a otra, empieza limpia.
   const navigate = useCallback((next: MainView) => {
-    setMainView((curr) => {
-      if (JSON.stringify(curr) === JSON.stringify(next)) return curr;
-      setNavBack((b) => [...b, curr]);
-      setNavForward([]);
-      return next;
-    });
+    setSearchQuery('');
+    setNav((n) =>
+      JSON.stringify(n.view) === JSON.stringify(next)
+        ? n
+        : { back: [...n.back, n.view], view: next, forward: [] }
+    );
   }, []);
 
-  const goBack = useCallback(() => {
-    setNavBack((b) => {
-      if (b.length === 0) return b;
-      const prev = b[b.length - 1];
-      setNavForward((f) => [...f, mainView]);
-      setMainView(prev);
-      return b.slice(0, -1);
+  const goBack = () => {
+    setSearchQuery('');
+    setNav((n) => {
+      const view = n.back.at(-1);
+      return view ? { back: n.back.slice(0, -1), view, forward: [...n.forward, n.view] } : n;
     });
-  }, [mainView]);
+  };
 
-  const goForward = useCallback(() => {
-    setNavForward((f) => {
-      if (f.length === 0) return f;
-      const next = f[f.length - 1];
-      setNavBack((b) => [...b, mainView]);
-      setMainView(next);
-      return f.slice(0, -1);
+  const goForward = () => {
+    setSearchQuery('');
+    setNav((n) => {
+      const view = n.forward.at(-1);
+      return view ? { back: [...n.back, n.view], view, forward: n.forward.slice(0, -1) } : n;
     });
-  }, [mainView]);
+  };
+
+  /// Olvida las vistas de algo que se borró, también en Atrás y Adelante.
+  const forgetViews = (gone: (v: MainView) => boolean) =>
+    setNav((n) => ({
+      back: n.back.filter((v) => !gone(v)),
+      view: gone(n.view) ? HOME : n.view,
+      forward: n.forward.filter((v) => !gone(v)),
+    }));
 
   const handleEnterCompact = async () => {
     setStageViewMode((prev) => (prev === 'Vinyl' ? 'Cover' : prev));
@@ -348,6 +374,7 @@ export function App() {
 
   const handleExitCompact = async (targetTab?: RightTab) => {
     setCompactMode(false);
+    setStageViewMode((prev) => (prev === 'Video' ? prev : savedStage()));
     if (alwaysOnTop) {
       const unpinned = await surcoBridge.setAlwaysOnTop(false);
       setAlwaysOnTop(unpinned);
@@ -426,7 +453,7 @@ export function App() {
     try {
       const updated = await surcoBridge.pickCoverImage(coverKey);
       if (updated) {
-        setCovers(updated);
+        setCovers((prev) => ({ ...prev, ...updated }));
         showToast('Portada actualizada');
       }
     } catch (err) {
@@ -435,8 +462,8 @@ export function App() {
   };
 
   const handleResetCover = async (coverKey: string) => {
-    const updated = await surcoBridge.resetCoverImage(coverKey);
-    setCovers(updated);
+    const original = await surcoBridge.resetCoverImage(coverKey);
+    setCovers(({ [coverKey]: _, ...rest }) => (original ? { ...rest, [coverKey]: original } : rest));
     showToast('Portada restaurada');
   };
 
@@ -445,7 +472,7 @@ export function App() {
       const res = await surcoBridge.pickTrackCover(trackId);
       if (res) {
         setTracks((prev) => prev.map((t) => (t.id === trackId ? res.track : t)));
-        setCovers(res.covers);
+        setCovers((prev) => ({ ...prev, ...res.covers }));
         showToast('Portada de la canción actualizada');
       }
     } catch (err) {
@@ -700,8 +727,8 @@ export function App() {
       />
 
       <TopBar
-        canGoBack={navBack.length > 0}
-        canGoForward={navForward.length > 0}
+        canGoBack={nav.back.length > 0}
+        canGoForward={nav.forward.length > 0}
         onBack={goBack}
         onForward={goForward}
         searchQuery={searchQuery}
@@ -716,8 +743,6 @@ export function App() {
         rightPanelOpen={rightPanelOpen}
         activeRightTab={rightTab}
         onToggleRightTab={handleToggleRightTab}
-        onEnterCompact={() => void handleEnterCompact()}
-        onOpenFocusMode={openFocusMode}
         onLogoClick={() => navigate({ kind: 'AllSongs' })}
       />
 
@@ -748,13 +773,17 @@ export function App() {
             setPlaylists(next);
             showToast(`Playlist «${name}» creada`);
           }}
-          onDeletePlaylist={async (id) => {
-            const next = await surcoBridge.deletePlaylist(id);
-            setPlaylists(next);
-            if (mainView.kind === 'PlaylistDetail' && mainView.playlistId === id) {
-              navigate({ kind: 'AllSongs' });
-            }
-          }}
+          onDeletePlaylist={(playlist) =>
+            setConfirm({
+              title: `¿Eliminar «${playlist.name}»?`,
+              body: 'Solo se borra la playlist: sus canciones siguen en tu biblioteca.',
+              action: 'Eliminar',
+              run: async () => {
+                setPlaylists(await surcoBridge.deletePlaylist(playlist.id));
+                forgetViews((v) => v.kind === 'PlaylistDetail' && v.playlistId === playlist.id);
+              },
+            })
+          }
         />
 
         <MainContent
@@ -791,10 +820,25 @@ export function App() {
             setPlaylists(next);
             showToast('Canción quitada de la playlist');
           }}
-          onDeleteTrack={async (trackId) => {
-            const res = await surcoBridge.deleteTrack(trackId);
-            applyImportResult(res);
+          onDeleteTrack={(track) =>
+            setConfirm({
+              title: `¿Quitar «${track.title}»?`,
+              body: 'Sale de tu biblioteca y de tus playlists. El archivo no se borra de tu equipo.',
+              action: 'Quitar',
+              run: async () => {
+                const res = await surcoBridge.deleteTrack(track.id);
+                applyImportResult(res);
+                forgetViews(
+                  (v) =>
+                    v.kind === 'AlbumDetail' && !res.tracks.some((t) => inAlbum(t, v.album, v.artist))
+                );
+              },
+            })
+          }
+          onRenamePlaylist={async (id, name) => {
+            setPlaylists(await surcoBridge.renamePlaylist(id, name));
           }}
+          onSearchEverywhere={() => setNav((n) => ({ back: [...n.back, n.view], view: HOME, forward: [] }))}
           onChangeCover={handleChangeCover}
           onResetCover={handleResetCover}
           onNavigate={navigate}
@@ -873,7 +917,7 @@ export function App() {
             onSavePreset={async (name) => {
               const updated = await surcoBridge.saveCustomPreset(name, appearance);
               setCustomPresets(updated);
-              showToast(`Preset «${name}» guardado`);
+              showToast(`Paleta «${name}» guardada`);
             }}
             onDeletePreset={async (name) => {
               const updated = await surcoBridge.deleteCustomPreset(name);
@@ -933,8 +977,9 @@ export function App() {
         onToggleFavorite={handleToggleFavorite}
         onToggleLyrics={() => {
           if (rightPanelOpen && rightTab === 'NowPlaying' && stageViewMode === 'Lyrics') {
-            pickStage('Vinyl');
+            pickStage(beforeLyricsRef.current);
           } else {
+            if (stageViewMode !== 'Lyrics') beforeLyricsRef.current = stageViewMode;
             setRightTab('NowPlaying');
             setRightPanelOpen(true);
             pickStage('Lyrics');
@@ -959,9 +1004,14 @@ export function App() {
           playlists={playlists}
           onSelectPlaylist={async (playlistId, trackId) => {
             const next = await surcoBridge.addTrackToPlaylist(playlistId, trackId);
+            const before = playlists.find((p) => p.id === playlistId);
             setPlaylists(next);
             setAddModalTrackId(null);
-            showToast('Añadida a la playlist');
+            showToast(
+              before?.track_ids.includes(trackId)
+                ? `Ya estaba en «${before.name}»`
+                : `Añadida a «${before?.name}»`
+            );
           }}
           onCreateAndAdd={async (name, trackId) => {
             const afterCreate = await surcoBridge.createPlaylist(name);
@@ -1045,6 +1095,7 @@ export function App() {
         onActiveCount={setYoutubeActive}
       />
       {lyricsModal}
+      {confirm && <ConfirmModal {...confirm} onClose={() => setConfirm(null)} />}
       <DropOverlay visible={dragHovering} />
       <Toast message={toastMsg} />
     </div>

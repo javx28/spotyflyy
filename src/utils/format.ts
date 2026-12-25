@@ -238,6 +238,29 @@ export function generateProceduralCoverUrl(key: string, size = 256): CoverPayloa
   };
 }
 
+/// Artista con el que se agrupa el álbum de una canción.
+export const albumArtist = (t: Track): string => t.album_artist ?? t.artist;
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+export const inAlbum = (t: Track, album: string, artist: string): boolean =>
+  same(t.album, album) && same(albumArtist(t), artist);
+
+/// Para buscar sin que importen mayúsculas ni tildes.
+export const fold = (s: string): string =>
+  s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/// Orden alfabético en español que además cuenta bien: «Parte 2» va antes que «Parte 10».
+export const byName = new Intl.Collator('es', { numeric: true, sensitivity: 'base' }).compare;
+
+/// Comparador para `memo`: el reloj repinta la app 7 veces por segundo y crea funciones nuevas cada
+/// vez, pero esas funciones solo usan datos que también llegan como propiedad.
+export function sameData<P extends object>(prev: P, next: P): boolean {
+  return (Object.keys(next) as Array<keyof P>).every(
+    (k) => typeof next[k] === 'function' || Object.is(prev[k], next[k])
+  );
+}
+
 /// Agrupa pistas en álbumes locales ordenados alfabéticamente (usado en modo preview web).
 export function groupAlbumsFromTracks(tracks: Track[]) {
   const map = new Map<
@@ -253,12 +276,12 @@ export function groupAlbumsFromTracks(tracks: Track[]) {
   >();
 
   for (const t of tracks) {
-    const k = `${t.album.toLowerCase()}:::${t.artist.toLowerCase()}`;
+    const k = `${t.album.toLowerCase()}:::${albumArtist(t).toLowerCase()}`;
     let group = map.get(k);
     if (!group) {
       group = {
         name: t.album,
-        artist: t.artist,
+        artist: albumArtist(t),
         year: t.year,
         cover_key: t.cover_key,
         track_ids: [],

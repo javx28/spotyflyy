@@ -19,7 +19,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   AppearanceConfig,
@@ -32,7 +32,8 @@ import type {
   VinylMaterial,
   VisualPreset,
 } from '../types/surco';
-import { appearancesEqual, hexToRgb, rgbToHex } from '../utils/format';
+import { albumArtist, appearancesEqual, hexToRgb, rgbToHex } from '../utils/format';
+import { useDismiss } from '../utils/dismiss';
 import { VinylTurntable } from './VinylTurntable';
 
 interface RightPanelProps {
@@ -120,16 +121,7 @@ export function RightPanel({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [menuOpen]);
+  useDismiss(menuRef, menuOpen, () => setMenuOpen(false));
 
   const coverInfo = currentTrack ? covers[currentTrack.cover_key] : undefined;
   return (
@@ -216,7 +208,7 @@ export function RightPanel({
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10"
                     >
                       <X className="h-4 w-4 text-[#b3b3b3]" />
-                      <span>Quitar vídeo Canvas</span>
+                      <span>Quitar video</span>
                     </button>
                   ) : (
                     <button
@@ -228,7 +220,7 @@ export function RightPanel({
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10"
                     >
                       <Film className="h-4 w-4 text-[#b3b3b3]" />
-                      <span>Asociar vídeo Canvas</span>
+                      <span>Asociar video…</span>
                     </button>
                   )}
 
@@ -255,7 +247,7 @@ export function RightPanel({
                     }}
                     className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10 disabled:opacity-50"
                   >
-                    <Download className="h-4 w-4 text-[var(--accent)]" />
+                    <Download className="h-4 w-4 text-[#b3b3b3]" />
                     <span>{exportingVideo ? 'Exportando MP4…' : 'Exportar a MP4'}</span>
                   </button>
 
@@ -311,7 +303,7 @@ export function RightPanel({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <h3 className="line-clamp-2 text-[18px] leading-snug font-bold tracking-tight text-white">
+                    <h3 title={currentTrack.title} className="line-clamp-3 text-[18px] leading-snug font-bold tracking-tight text-balance break-words text-white">
                       {currentTrack.title}
                     </h3>
                     <button
@@ -320,7 +312,7 @@ export function RightPanel({
                         onNavigate({
                           kind: 'AlbumDetail',
                           album: currentTrack.album,
-                          artist: currentTrack.artist,
+                          artist: albumArtist(currentTrack),
                         })
                       }
                       className="mt-0.5 block max-w-full truncate text-left text-[13px] font-medium text-[#b3b3b3] hover:text-white hover:underline"
@@ -372,7 +364,7 @@ export function RightPanel({
                     }}
                   >
                     <Sparkles className="h-3 w-3" />
-                    <span>Temático{activeTheme ? ` • ${activeTheme}` : ''}</span>
+                    <span>Temático{activeTheme ? `: ${activeTheme}` : ''}</span>
                   </span>
                 )}
 
@@ -399,8 +391,7 @@ export function RightPanel({
                           onUpdateTrackTheme(currentTrack.id, themeGenre, themeMood);
                           setEditingTheme(false);
                         }}
-                        className="cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold text-black"
-                        style={{ backgroundColor: 'var(--accent)' }}
+                        className="cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold surco-accent"
                       >
                         Guardar
                       </button>
@@ -416,9 +407,10 @@ export function RightPanel({
 
             {/* Tarjeta Siguiente en la cola */}
             {nextTrack && (
-              <div
+              <button
+                type="button"
                 onClick={() => onPlayTrack(nextTrack.id)}
-                className="surco-transition group cursor-pointer rounded-xl p-3 hover:bg-white/[0.08]"
+                className="surco-transition group block w-full cursor-pointer rounded-xl p-3 text-left hover:brightness-125"
                 style={{ backgroundColor: 'var(--card-bg)' }}
               >
                 <p className="mb-2 text-[12.5px] font-medium text-white/60">
@@ -445,7 +437,7 @@ export function RightPanel({
                     </p>
                   </div>
                 </div>
-              </div>
+              </button>
             )}
           </div>
         )}
@@ -516,11 +508,11 @@ function VinylEditorContent({
     { id: 'ClassicBlack', label: 'Clásico negro' },
     { id: 'Translucent', label: 'Translúcido' },
     { id: 'Colored', label: 'De color' },
-    { id: 'Splatter', label: 'Splatter' },
+    { id: 'Splatter', label: 'Salpicado' },
     { id: 'Marble', label: 'Mármol' },
-    { id: 'GoldEdition', label: 'Edición Oro' },
+    { id: 'GoldEdition', label: 'Edición oro' },
     { id: 'Holographic', label: 'Holográfico' },
-    { id: 'PictureDisc', label: 'Picture Disc' },
+    { id: 'PictureDisc', label: 'Con imagen' },
   ];
 
   const vinylSwatches: Array<[number, number, number]> = [
@@ -561,7 +553,7 @@ function VinylEditorContent({
       </div>
 
       {/* Presets rápidos de vinilo */}
-      <EditorCard title="Estilos rápidos de vinilo">
+      <EditorCard title="Material">
         <div className="grid grid-cols-2 gap-1.5">
           {materials.map((m) => {
             const active = vinyl.material === m.id;
@@ -589,7 +581,7 @@ function VinylEditorContent({
             onChange={(e) => onChange({ ...vinyl, show_sleeve: e.target.checked })}
             className="h-4 w-4 accent-[var(--accent)]"
           />
-          <span>Mostrar funda del álbum (Sleeve)</span>
+          <span>Mostrar la funda del álbum</span>
         </label>
 
         {needsPrimaryColor && (
@@ -708,7 +700,7 @@ function VinylEditorContent({
       </EditorCard>
 
       {/* Surcos, brillo y escala */}
-      <EditorCard title="SURCOS, BRILLO Y BRAZO">
+      <EditorCard title="Surcos, brillo y brazo">
         <div className="space-y-2">
           <EditorSlider
             label="Textura del surco"
@@ -822,12 +814,12 @@ function AppearanceEditorContent({
   return (
     <div className="space-y-2.5">
       {/* Control directo de opacidad y transparencia real */}
-      <EditorCard title="Glass">
+      <EditorCard title="Fondo">
         <div className="space-y-2.5">
           <div className="grid grid-cols-2 gap-1.5">
             {(
               [
-                ['Translucent', 'Glass'],
+                ['Translucent', 'Cristal'],
                 ['DarkOpaque', 'Sólido'],
               ] as const
             ).map(([mode, label]) => {
@@ -874,15 +866,20 @@ function AppearanceEditorContent({
             }
           />
 
-          <EditorSlider
-            label="Difuminado"
-            value={appearance.translucent_blur}
-            min={0}
-            max={1}
-            step={0.01}
-            format={(v) => `${Math.round(v * 100)}%`}
-            onChange={(v) => onChange({ ...appearance, translucent_blur: v })}
-          />
+          {/* En Sólido y al 100% no hay nada detrás que difuminar */}
+          {(appearance.mode === 'Translucent' ||
+            appearance.window_transparency ||
+            appearance.panel_opacity < 0.99) && (
+            <EditorSlider
+              label="Difuminado"
+              value={appearance.translucent_blur}
+              min={0}
+              max={1}
+              step={0.01}
+              format={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => onChange({ ...appearance, translucent_blur: v })}
+            />
+          )}
 
           <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[11.5px] text-[#e5e5e5]">
             <input
@@ -1021,7 +1018,7 @@ function AppearanceEditorContent({
       </EditorCard>
 
       {/* Guardar presets propios y restaurar */}
-      <EditorCard title="Mis presets">
+      <EditorCard title="Mis paletas">
         {customPresets.length > 0 && (
           <div className="mb-2 space-y-1">
             {customPresets.map((preset) => {
@@ -1049,7 +1046,7 @@ function AppearanceEditorContent({
                   </button>
                   <button
                     type="button"
-                    title="Eliminar preset"
+                    title="Eliminar paleta"
                     onClick={() => onDeletePreset(preset.name)}
                     className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#9c9c9c] hover:bg-white/10 hover:text-white"
                   >
@@ -1069,15 +1066,14 @@ function AppearanceEditorContent({
             onKeyDown={(e) => {
               if (e.key === 'Enter') onSavePreset();
             }}
-            placeholder="Guardar estilo actual…"
+            placeholder="Nombre de la paleta…"
             className="min-w-0 flex-1 rounded-md bg-black/35 px-2.5 py-1.5 text-[11.5px] text-white placeholder-[#8a8a8a] outline-none ring-1 ring-white/10 focus:ring-white/35"
           />
           <button
             type="button"
             onClick={onSavePreset}
             disabled={!presetName.trim()}
-            className="surco-transition shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-[11px] font-bold text-black disabled:cursor-default disabled:opacity-40"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="surco-transition shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-[11px] font-bold surco-accent disabled:cursor-default disabled:opacity-40"
           >
             Guardar
           </button>

@@ -21,7 +21,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   AppearanceConfig,
@@ -31,6 +31,7 @@ import type {
   Track,
 } from '../types/surco';
 import { formatTime } from '../utils/format';
+import { useDismiss } from '../utils/dismiss';
 import { SoftCover } from './SoftCover';
 import { formatAudioSpecs } from '../utils/lyrics';
 
@@ -95,16 +96,7 @@ export function CompactPlayer({
   const menuRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [menuOpen]);
+  useDismiss(menuRef, menuOpen, () => setMenuOpen(false));
 
   const specs = useMemo(() => formatAudioSpecs(track), [track]);
   const maxDur = Math.max(durationSecs, track?.duration_secs ?? 0, 1);
@@ -221,7 +213,7 @@ export function CompactPlayer({
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10"
                     >
                       <X className="h-4 w-4 text-[#b8bcc4]" />
-                      <span>Quitar video asociado</span>
+                      <span>Quitar video</span>
                     </button>
                   ) : (
                     <button
@@ -233,19 +225,20 @@ export function CompactPlayer({
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10"
                     >
                       <Film className="h-4 w-4 text-[#b8bcc4]" />
-                      <span>Asociar video Canvas</span>
+                      <span>Asociar video…</span>
                     </button>
                   )}
 
                   <button
                     type="button"
+                    disabled={exportingVideo}
                     onClick={() => {
                       setMenuOpen(false);
                       onExportTrackVideo();
                     }}
-                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10"
+                    className="disabled:opacity-50 flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10"
                   >
-                    <Download className="h-4 w-4 text-[var(--accent)]" />
+                    <Download className="h-4 w-4 text-[#b8bcc4]" />
                     <span>Exportar a MP4</span>
                   </button>
                 </>
@@ -279,7 +272,7 @@ export function CompactPlayer({
         </div>
       </header>
 
-      <div className="relative z-10 mx-auto flex w-full max-w-[310px] flex-1 items-center justify-center py-1">
+      <div className="relative z-10 mx-auto flex w-full max-w-[max(310px,48vh)] flex-1 items-center justify-center py-1">
         {stage}
       </div>
 
@@ -303,7 +296,7 @@ export function CompactPlayer({
       </div>
 
       {/* Controles grandes de reproducción fieles a la referencia */}
-      <div className="relative z-10 flex items-center justify-between px-3 pb-3">
+      <div className="relative z-10 mx-auto flex w-full max-w-[460px] items-center justify-between px-3 pb-3">
         <button
           type="button"
           onClick={onCycleShuffleMode}
@@ -376,7 +369,7 @@ export function CompactPlayer({
       </div>
 
       {/* Barra de progreso fina con punto siempre visible y contador centrado */}
-      <div className="relative z-10 space-y-1.5">
+      <div className="relative z-10 mx-auto w-full max-w-[460px] space-y-1.5">
         <div
           ref={progressRef}
           role="slider"

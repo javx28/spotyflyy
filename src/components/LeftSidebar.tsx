@@ -12,7 +12,7 @@ import {
   Trash2,
   Youtube,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import type {
   AlbumGroup,
   CoverPayload,
@@ -21,6 +21,8 @@ import type {
   Playlist,
   Track,
 } from '../types/surco';
+import { useDismiss } from '../utils/dismiss';
+import { sameData } from '../utils/format';
 
 interface LeftSidebarProps {
   tracks: Track[];
@@ -37,10 +39,10 @@ interface LeftSidebarProps {
   onImportFiles: () => void;
   onOpenYouTube: () => void;
   onCreatePlaylist: (name: string) => void;
-  onDeletePlaylist: (id: number) => void;
+  onDeletePlaylist: (playlist: Playlist) => void;
 }
 
-export function LeftSidebar({
+export const LeftSidebar = memo(function LeftSidebar({
   tracks,
   playlists,
   albums,
@@ -62,16 +64,7 @@ export function LeftSidebar({
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [menuOpen]);
+  useDismiss(menuRef, menuOpen, () => setMenuOpen(false));
 
   const favoriteCount = tracks.filter((t) => t.favorite).length;
 
@@ -367,8 +360,7 @@ export function LeftSidebar({
             <button
               type="button"
               onClick={submitPlaylist}
-              className="surco-transition cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold text-black"
-              style={{ backgroundColor: 'var(--accent)' }}
+              className="surco-transition cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold surco-accent"
             >
               Crear
             </button>
@@ -395,7 +387,7 @@ export function LeftSidebar({
             <SidebarItem
               active={mainView.kind === 'AllSongs'}
               title="Todas tus canciones"
-              subtitle={`Local, ${tracks.length} ${tracks.length === 1 ? 'pista' : 'pistas'}`}
+              subtitle={`Biblioteca, ${tracks.length} ${tracks.length === 1 ? 'canción' : 'canciones'}`}
               onClick={() => onNavigate({ kind: 'AllSongs' })}
               art={
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white/10 xl:h-11 xl:w-11">
@@ -410,7 +402,7 @@ export function LeftSidebar({
           <SidebarItem
             active={mainView.kind === 'Albums'}
             title="Álbumes"
-            subtitle={`Colección, ${albums.length} ${albums.length === 1 ? 'disco' : 'discos'}`}
+            subtitle={`Colección, ${albums.length} ${albums.length === 1 ? 'álbum' : 'álbumes'}`}
             onClick={() => onNavigate({ kind: 'Albums' })}
             art={
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white/10 xl:h-11 xl:w-11">
@@ -428,7 +420,7 @@ export function LeftSidebar({
               title={pl.name}
               subtitle={`Playlist, ${pl.track_ids.length} ${pl.track_ids.length === 1 ? 'canción' : 'canciones'}`}
               onClick={() => onNavigate({ kind: 'PlaylistDetail', playlistId: pl.id })}
-              onDelete={() => onDeletePlaylist(pl.id)}
+              onDelete={() => onDeletePlaylist(pl)}
               art={getPlaylistArt(pl, false)}
             />
           ))}
@@ -453,7 +445,7 @@ export function LeftSidebar({
       </div>
     </aside>
   );
-}
+}, sameData);
 
 function CollapsedSidebarItem({
   active,
@@ -493,32 +485,30 @@ interface SidebarItemProps {
 function SidebarItem({ active, title, subtitle, art, onClick, onDelete }: SidebarItemProps) {
   return (
     <div
-      className="surco-transition group relative flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 xl:gap-3"
-      style={{
-        backgroundColor: active ? 'rgba(255, 255, 255, 0.11)' : 'transparent',
-      }}
-      onClick={onClick}
+      className={`surco-transition group relative flex items-center rounded-lg ${
+        active ? 'bg-white/11' : 'hover:bg-white/6'
+      }`}
     >
-      <div className="pointer-events-none absolute inset-0 rounded-lg bg-white/[0.06] opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
-      <div className="relative z-10 shrink-0">{art}</div>
-      <div className="relative z-10 min-w-0 flex-1">
-        <p
-          className="truncate text-[13.5px] font-medium leading-tight"
-          style={{ color: '#ffffff' }}
-        >
-          {title}
-        </p>
-        <p className="mt-0.5 truncate text-[11px] text-[#a7a7a7] xl:text-[11.5px]">{subtitle}</p>
-      </div>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-current={active ? 'page' : undefined}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left xl:gap-3"
+      >
+        {art}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13.5px] leading-tight font-medium text-white">
+            {title}
+          </span>
+          <span className="mt-0.5 block truncate text-[11.5px] text-[#a7a7a7]">{subtitle}</span>
+        </span>
+      </button>
       {onDelete && (
         <button
           type="button"
-          title="Eliminar playlist"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete();
-          }}
-          className="surco-transition relative z-10 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#a7a7a7] opacity-0 group-hover:opacity-100 hover:bg-white/10 hover:text-white"
+          title={`Eliminar «${title}»`}
+          onClick={onDelete}
+          className="surco-transition absolute right-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[#2e2e31] text-[#c4c4c4] opacity-0 group-hover:opacity-100 hover:text-white focus-visible:opacity-100"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>

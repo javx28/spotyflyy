@@ -61,6 +61,8 @@ export function VinylTurntable({
   const discOffscreenRef = useRef<HTMLCanvasElement | null>(null);
   const coverImageRef = useRef<HTMLImageElement | null>(null);
   const [boxSize, setBoxSize] = useState(Math.min(maxSize, 224));
+  /// Vuelve a dibujar: en pausa el disco se queda quieto y no gasta procesador.
+  const wakeRef = useRef<() => void>(() => {});
 
   useImperativeHandle(turntableRef, () => ({
     captureDiscPng: () => {
@@ -121,11 +123,13 @@ export function VinylTurntable({
       if (cancelled) return;
       const texSize = 512;
       const half = texSize / 2;
+      // Se dibuja en medidas de 512 sobre un lienzo del doble: en la vista grande no se ve borroso.
       const off = document.createElement('canvas');
-      off.width = texSize;
-      off.height = texSize;
+      off.width = texSize * 2;
+      off.height = texSize * 2;
       const ctx = off.getContext('2d');
       if (!ctx) return;
+      ctx.scale(2, 2);
 
       const labelR = Math.max(0.22, Math.min(0.45, config.label_size)) * half;
       const holeR = 0.044 * half;
@@ -378,6 +382,7 @@ export function VinylTurntable({
 
       ctx.restore();
       discOffscreenRef.current = off;
+      wakeRef.current();
     };
 
     if (coverUrl) {
@@ -411,14 +416,14 @@ export function VinylTurntable({
     trackArtist,
   ]);
 
-  // Bucle 60fps: giro inercial, brazo articulado acotado dentro del canvas y funda lateral animada.
+  // Bucle hasta que todo se detiene: giro inercial, brazo articulado acotado dentro del canvas y funda lateral animada.
   useEffect(() => {
     let rafId = 0;
 
     const renderFrame = (now: number) => {
       const canvas = canvasRef.current;
       if (!canvas) {
-        rafId = requestAnimationFrame(renderFrame);
+        rafId = 0;
         return;
       }
 
@@ -440,7 +445,7 @@ export function VinylTurntable({
 
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        rafId = requestAnimationFrame(renderFrame);
+        rafId = 0;
         return;
       }
 
@@ -595,16 +600,27 @@ export function VinylTurntable({
 
       // 7. Brazo giradiscos acotado dentro del recuadro seguro
       if (cfg.show_tonearm) {
-        drawTonearm(ctx, curSize, cx, cy, discRadius, anim.armProgress, anim.lift, acc, playing);
+        drawTonearm(ctx, curSize, cx, cy, discRadius, anim.armProgress, anim.lift, acc, playing, cfg.label_size);
       }
 
       ctx.restore();
-      rafId = requestAnimationFrame(renderFrame);
+      const still =
+        anim.velocity === 0 &&
+        Math.abs(targetArm - anim.armProgress) < 0.001 &&
+        Math.abs(targetLift - anim.lift) < 0.001 &&
+        Math.abs(targetSleeve - anim.sleevePull) < 0.001;
+      rafId = still ? 0 : requestAnimationFrame(renderFrame);
     };
 
-    rafId = requestAnimationFrame(renderFrame);
+    wakeRef.current = () => {
+      if (!rafId) rafId = requestAnimationFrame(renderFrame);
+    };
+    wakeRef.current();
     return () => cancelAnimationFrame(rafId);
   }, []);
+
+  // Cualquier cambio (tamaño, colores, canción, reproducir) lo despierta.
+  useEffect(() => wakeRef.current());
 
   return (
     <div ref={containerRef} className="flex w-full justify-center">
@@ -628,16 +644,18 @@ function drawTonearm(
   progress: number,
   lift: number,
   accent: [number, number, number],
-  isPlaying: boolean
+  isPlaying: boolean,
+  labelSize: number
 ) {
   const baseR = Math.max(10, Math.min(18, discRadius * 0.13));
   // Acotamos el pivote para que nunca quede pegado al borde ni recortado.
   const px = Math.min(boxSize - baseR - 6, cx + discRadius * 0.94);
   const py = Math.max(baseR + 6, cy - discRadius * 0.72);
 
-  const restAngle = 1.62;
-  const outerAngle = 2.04;
-  const innerAngle = 2.34;
+  // En reposo queda fuera del disco; suena desde el borde hasta justo antes de la etiqueta.
+  const restAngle = 1.42;
+  const outerAngle = 1.58;
+  const innerAngle = 2.13 - (labelSize - 0.24) * 0.8;
   const armAngle =
     progress <= 0.002
       ? restAngle

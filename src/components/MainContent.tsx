@@ -1,6 +1,7 @@
 // Tarjeta central principal: Hero responsive con portada editable, Aleatorio temático, tabla limpia e indicador de video.
 
 import {
+  Check,
   CirclePlus,
   Clock,
   Disc3,
@@ -8,14 +9,17 @@ import {
   Heart,
   ImagePlus,
   ListFilter,
+  ListPlus,
   Music,
   Pause,
+  Pencil,
   Play,
   RotateCcw,
+  Search,
   Shuffle,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import type {
   AlbumGroup,
   CoverPayload,
@@ -25,7 +29,9 @@ import type {
   SortBy,
   Track,
 } from '../types/surco';
-import { formatTime, formatTotalDuration } from '../utils/format';
+import { useDismiss } from '../utils/dismiss';
+import { Equalizer } from './Equalizer';
+import { formatTime, formatTotalDuration, albumArtist, byName, fold, inAlbum, sameData } from '../utils/format';
 
 interface MainContentProps {
   mainView: MainView;
@@ -45,7 +51,10 @@ interface MainContentProps {
   onToggleFavorite: (trackId: number) => void;
   onOpenAddToPlaylist: (trackId: number) => void;
   onRemoveFromPlaylist: (playlistId: number, trackId: number) => void;
-  onDeleteTrack: (trackId: number) => void;
+  onDeleteTrack: (track: Track) => void;
+  onRenamePlaylist: (playlistId: number, name: string) => void;
+  /// Lleva la búsqueda actual a la biblioteca entera.
+  onSearchEverywhere: () => void;
   onChangeCover: (coverKey: string) => void;
   onResetCover: (coverKey: string) => void;
   onNavigate: (view: MainView) => void;
@@ -59,7 +68,7 @@ const SORT_LABELS: Record<SortBy, string> = {
   Duration: 'Duración',
 };
 
-export function MainContent({
+export const MainContent = memo(function MainContent({
   mainView,
   tracks,
   playlists,
@@ -78,37 +87,31 @@ export function MainContent({
   onOpenAddToPlaylist,
   onRemoveFromPlaylist,
   onDeleteTrack,
+  onRenamePlaylist,
+  onSearchEverywhere,
   onChangeCover,
   onResetCover,
   onNavigate,
   onImportFolder,
 }: MainContentProps) {
   const [sortOpen, setSortOpen] = useState(false);
+  const [newName, setNewName] = useState<string | null>(null);
   const sortRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!sortOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (sortRef.current && !sortRef.current.contains(e.target as Node)) {
-        setSortOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [sortOpen]);
+  useDismiss(sortRef, sortOpen, () => setSortOpen(false));
 
   const collection = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = fold(searchQuery.trim());
 
     const filterAndSort = (list: Track[], preserveOrder: boolean) => {
       const filtered = q
         ? list.filter(
             (t) =>
-              t.title.toLowerCase().includes(q) ||
-              t.artist.toLowerCase().includes(q) ||
-              t.album.toLowerCase().includes(q) ||
-              t.genre.toLowerCase().includes(q) ||
-              t.format.toLowerCase().includes(q)
+              fold(t.title).includes(q) ||
+              fold(t.artist).includes(q) ||
+              fold(t.album).includes(q) ||
+              fold(t.genre).includes(q) ||
+              fold(t.format).includes(q)
           )
         : [...list];
 
@@ -116,15 +119,16 @@ export function MainContent({
         filtered.sort((a, b) => {
           switch (sortBy) {
             case 'Title':
-              return a.title.localeCompare(b.title);
+              return byName(a.title, b.title);
             case 'Artist':
               return (
-                a.artist.localeCompare(b.artist) ||
-                a.album.localeCompare(b.album)
+                byName(albumArtist(a), albumArtist(b)) ||
+                byName(a.album, b.album) ||
+                (a.track_number ?? 0) - (b.track_number ?? 0)
               );
             case 'Album':
               return (
-                a.album.localeCompare(b.album) ||
+                byName(a.album, b.album) ||
                 (a.track_number ?? 0) - (b.track_number ?? 0)
               );
             case 'Duration':
@@ -142,7 +146,6 @@ export function MainContent({
       );
       return {
         title: 'Tus me gusta',
-        metaPrefix: 'Lista',
         heroKind: 'favorites' as const,
         coverKey: undefined as string | undefined,
         coverUrl: undefined,
@@ -165,7 +168,6 @@ export function MainContent({
       const chosen = customCover ?? firstCover;
       return {
         title: pl?.name ?? 'Playlist',
-        metaPrefix: 'Playlist',
         heroKind: 'cover' as const,
         coverKey: plCoverKey,
         coverUrl: chosen?.data_url,
@@ -176,7 +178,7 @@ export function MainContent({
 
     if (mainView.kind === 'AlbumDetail') {
       const raw = tracks
-        .filter((t) => t.album === mainView.album && t.artist === mainView.artist)
+        .filter((t) => inAlbum(t, mainView.album, mainView.artist))
         .sort((a, b) => (a.track_number ?? 0) - (b.track_number ?? 0));
       const list = filterAndSort(raw, true);
       const albumCoverKey =
@@ -185,7 +187,6 @@ export function MainContent({
       const firstCover = covers[albumCoverKey];
       return {
         title: mainView.album,
-        metaPrefix: mainView.artist,
         heroKind: 'cover' as const,
         coverKey: albumCoverKey,
         coverUrl: firstCover?.data_url,
@@ -197,7 +198,6 @@ export function MainContent({
     const list = filterAndSort(tracks, false);
     return {
       title: 'Tus canciones',
-      metaPrefix: 'Biblioteca',
       heroKind: 'allsongs' as const,
       coverKey: undefined as string | undefined,
       coverUrl: undefined,
@@ -207,11 +207,11 @@ export function MainContent({
   }, [mainView, tracks, playlists, covers, searchQuery, sortBy]);
 
   if (mainView.kind === 'Albums') {
-    const q = searchQuery.trim().toLowerCase();
+    const q = fold(searchQuery.trim());
     const visibleAlbums = q
       ? albums.filter(
           (a) =>
-            a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
+            fold(a.name).includes(q) || fold(a.artist).includes(q)
         )
       : albums;
 
@@ -223,14 +223,14 @@ export function MainContent({
           <h1 className="text-[34px] leading-tight font-bold tracking-[-0.025em] text-white">
             Álbumes
           </h1>
-          <p className="mt-1 text-[12.5px] text-[#c7c7c7] xl:text-[13px]">
+          <p className="mt-1 text-[13px] text-white/75">
             {visibleAlbums.length} {visibleAlbums.length === 1 ? 'álbum' : 'álbumes'}
           </p>
         </div>
 
         <div className="px-6 pb-8">
           {visibleAlbums.length === 0 ? (
-            <EmptyLibraryNotice onImportFolder={onImportFolder} />
+            <EmptyNotice view={mainView} search={searchQuery} onImportFolder={onImportFolder} onSearchEverywhere={onSearchEverywhere} />
           ) : (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] gap-x-5 gap-y-6 xl:grid-cols-[repeat(auto-fill,minmax(176px,1fr))]">
               {visibleAlbums.map((al) => {
@@ -243,9 +243,15 @@ export function MainContent({
                 return (
                   <div
                     key={`${al.name}::${al.artist}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${al.name}, ${al.artist}`}
                     onClick={() =>
                       onNavigate({ kind: 'AlbumDetail', album: al.name, artist: al.artist })
                     }
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && e.target === e.currentTarget) e.currentTarget.click();
+                    }}
                     className="surco-transition group relative cursor-pointer rounded-xl"
                   >
                     <div
@@ -303,9 +309,9 @@ export function MainContent({
                     <p className="truncate text-[14px] font-medium text-white">
                       {al.name}
                     </p>
-                    <p className="mt-0.5 truncate text-[11.5px] text-[#a7a7a7] xl:text-[12.5px]">
-                      {al.year ? `${al.year} • ` : ''}
+                    <p className="mt-0.5 truncate text-[12.5px] text-white/65">
                       {al.artist}
+                      {al.year ? `, ${al.year}` : ''}
                     </p>
                   </div>
                 );
@@ -321,10 +327,13 @@ export function MainContent({
   const viewTrackIds = collection.items.map((t) => t.id);
   const collectionActive =
     isPlaying && currentTrackId !== null && viewTrackIds.includes(currentTrackId);
-  const mosaic =
+  // Con cuatro portadas distintas, un mosaico; con menos, la primera.
+  const heroCovers =
     collection.heroKind === 'allsongs'
       ? [...new Set(tracks.map((t) => covers[t.cover_key]?.data_url).filter(Boolean))].slice(0, 4)
       : [];
+  const mosaic = heroCovers.length === 4 ? heroCovers : [];
+  const heroCover = collection.coverUrl ?? heroCovers[0];
 
   return (
     <main className="surco-main surco-scroll @container relative flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
@@ -343,25 +352,21 @@ export function MainContent({
                   <img key={url} src={url} alt="" className="h-full w-full object-cover" />
                 ))}
               </div>
-            ) : collection.heroKind === 'allsongs' ? (
-              <div className="flex h-full w-full items-center justify-center bg-white/8">
-                <Music className="h-12 w-12 text-white xl:h-16 xl:w-16" strokeWidth={2.2} />
-              </div>
-            ) : collection.coverUrl ? (
+            ) : heroCover ? (
               <img
-                src={collection.coverUrl}
+                src={heroCover}
                 alt={collection.title}
                 className="h-full w-full object-cover"
               />
             ) : (
-              <div className="flex h-full w-full items-center justify-center bg-[#282828]">
-                <Music className="h-12 w-12 text-[#b3b3b3]" />
+              <div className="flex h-full w-full items-center justify-center bg-white/8">
+                <Music className="h-12 w-12 text-white/70" strokeWidth={1.8} />
               </div>
             )}
 
             {/* Overlay editable en álbumes y playlists */}
             {collection.coverKey && (
-              <div className="surco-transition absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/62 opacity-0 group-hover:opacity-100">
+              <div className="surco-transition absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/62 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
                 <button
                   type="button"
                   onClick={() => onChangeCover(collection.coverKey!)}
@@ -383,13 +388,46 @@ export function MainContent({
           </div>
 
           <div className="max-w-full min-w-0 flex-1 pb-1">
-            <h1 className="line-clamp-2 text-[34px] leading-[1.08] font-bold tracking-[-0.025em] text-white @max-[560px]:text-[24px]">
-              {collection.title}
-            </h1>
+            {newName !== null && collection.playlistId !== undefined ? (
+              <input
+                autoFocus
+                value={newName}
+                maxLength={100}
+                aria-label="Nombre de la playlist"
+                onChange={(e) => setNewName(e.target.value)}
+                onFocus={(e) => e.target.select()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                  if (e.key === 'Escape') setNewName(null);
+                }}
+                onBlur={() => {
+                  const name = newName.trim();
+                  if (name && name !== collection.title) {
+                    onRenamePlaylist(collection.playlistId!, name);
+                  }
+                  setNewName(null);
+                }}
+                className="-mx-2 w-full rounded-lg bg-black/30 px-2 text-[34px] leading-[1.2] font-bold tracking-[-0.025em] text-white ring-1 ring-white/25 outline-none focus:ring-white/60 @max-[560px]:text-[24px]"
+              />
+            ) : (
+              <h1 className="line-clamp-2 text-[34px] leading-[1.08] font-bold tracking-[-0.025em] text-balance text-white @max-[560px]:text-[24px]">
+                {collection.title}
+              </h1>
+            )}
+            {mainView.kind === 'AlbumDetail' && (
+              <p className="mt-1 truncate text-[17px] font-medium text-white/90 @max-[560px]:text-[15px]">
+                {mainView.artist}
+              </p>
+            )}
             <p className="mt-1.5 text-[13px] text-white/75">
-              {collection.metaPrefix}, {collection.items.length}{' '}
-              {collection.items.length === 1 ? 'canción' : 'canciones'},{' '}
-              {formatTotalDuration(totalSecs)}
+              {collection.items.length === 0 ? (
+                'Sin canciones'
+              ) : (
+                <>
+                  {collection.items.length} {collection.items.length === 1 ? 'canción' : 'canciones'},{' '}
+                  <span className="whitespace-nowrap">{formatTotalDuration(totalSecs)}</span>
+                </>
+              )}
             </p>
             <div className="mt-5 flex flex-wrap gap-2.5 @max-[560px]:mt-3">
               <button
@@ -430,12 +468,29 @@ export function MainContent({
           </div>
         </div>
 
-        <div className="absolute top-3 right-4 z-10">
-          {/* Botón plano transparente de ordenación */}
+        {collection.playlistId !== undefined && (
+          <button
+            type="button"
+            title="Cambiar el nombre"
+            aria-label="Cambiar el nombre de la playlist"
+            onClick={() => setNewName(collection.title)}
+            className="surco-transition absolute top-3 right-4 z-10 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-white/75 hover:bg-white/12 hover:text-white"
+          >
+            <Pencil className="h-4 w-4" strokeWidth={2} />
+          </button>
+        )}
+
+        {/* Un álbum o una playlist ya tienen su propio orden */}
+        <div
+          className="absolute top-3 right-4 z-10"
+          hidden={mainView.kind === 'PlaylistDetail' || mainView.kind === 'AlbumDetail'}
+        >
           <div className="relative" ref={sortRef}>
             <button
               type="button"
               onClick={() => setSortOpen((v) => !v)}
+              aria-expanded={sortOpen}
+              aria-label={`Ordenar por: ${SORT_LABELS[sortBy]}`}
               className="surco-transition flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[12.5px] font-medium text-[#d4d4d4] hover:text-white xl:text-[13px]"
             >
               <span className="@max-[560px]:sr-only">{SORT_LABELS[sortBy]}</span>
@@ -444,9 +499,7 @@ export function MainContent({
 
             {sortOpen && (
               <div className="animate-pop-in absolute top-9 right-0 z-30 w-44 surco-pop rounded-lg p-1.5">
-                <p className="px-2.5 py-1 text-[10.5px] font-bold tracking-wider text-[#8e8e8e] uppercase">
-                  Ordenar por
-                </p>
+                <p className="px-2.5 pt-1 pb-1.5 text-[12px] font-medium text-[#a7a7a7]">Ordenar por</p>
                 {(['Title', 'Artist', 'Album', 'Duration'] as SortBy[]).map((opt) => {
                   const selected = sortBy === opt;
                   return (
@@ -461,12 +514,7 @@ export function MainContent({
                       style={{ color: selected ? 'var(--accent)' : '#ffffff' }}
                     >
                       <span>{SORT_LABELS[opt]}</span>
-                      {selected && (
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: 'var(--accent)' }}
-                        />
-                      )}
+                      {selected && <Check className="h-4 w-4" strokeWidth={2.2} />}
                     </button>
                   );
                 })}
@@ -476,7 +524,7 @@ export function MainContent({
         </div>
 
         {/* Cabecera de la tabla sin # innecesario */}
-        <div className="mx-6 grid grid-cols-[34px_minmax(150px,1.7fr)_minmax(96px,1fr)_124px] items-center gap-3 border-b border-white/8 px-2 pb-2 text-[12px] text-white/65 @max-[460px]:mx-4 @max-[460px]:grid-cols-[24px_minmax(0,1fr)_66px] @max-[300px]:hidden">
+        <div hidden={collection.items.length === 0} className="mx-6 grid grid-cols-[34px_minmax(150px,1.7fr)_minmax(96px,1fr)_124px] items-center gap-3 border-b border-white/8 px-2 pb-2 text-[12px] text-white/65 @max-[460px]:mx-4 @max-[460px]:grid-cols-[24px_minmax(0,1fr)_66px] @max-[300px]:hidden">
           <span aria-hidden="true" />
           <span>Título</span>
           <span className="@max-[460px]:hidden">Álbum</span>
@@ -489,7 +537,7 @@ export function MainContent({
       {/* Filas de canciones */}
       <div className="flex-1 px-6 pt-1.5 pb-6 @max-[460px]:px-4">
         {collection.items.length === 0 ? (
-          <EmptyLibraryNotice onImportFolder={onImportFolder} />
+          <EmptyNotice view={mainView} search={searchQuery} onImportFolder={onImportFolder} onSearchEverywhere={onSearchEverywhere} />
         ) : (
           <div className="space-y-0.5">
             {collection.items.map((track, idx) => {
@@ -511,15 +559,11 @@ export function MainContent({
                   <div className="flex items-center justify-center">
                     <div className="flex items-center justify-center group-hover:hidden">
                       {isCurrentPlaying ? (
-                        <div className="flex h-3.5 items-end gap-[2.5px]">
-                          <span className="eq-bar eq-bar-1 h-full w-[3px]" />
-                          <span className="eq-bar eq-bar-2 h-full w-[3px]" />
-                          <span className="eq-bar eq-bar-3 h-full w-[3px]" />
-                        </div>
+                        <Equalizer isPlaying className="h-3.5 gap-[2.5px]" barClass="w-[3px] rounded-[1.5px] bg-(--accent)" />
                       ) : (
                         <span
                           className="tabular-nums text-[13px] font-medium xl:text-[13.5px]"
-                          style={{ color: isCurrent ? 'var(--accent)' : '#b3b3b3' }}
+                          style={{ color: isCurrent ? 'var(--accent)' : 'rgba(255, 255, 255, 0.65)' }}
                         >
                           {idx + 1}
                         </span>
@@ -550,7 +594,7 @@ export function MainContent({
                     {cover ? (
                       <img
                         src={cover}
-                        alt={track.album}
+                        alt=""
                         className="h-10 w-10 shrink-0 rounded-md object-cover"
                       />
                     ) : (
@@ -567,12 +611,12 @@ export function MainContent({
                           {track.title}
                         </p>
                         {track.video_path && (
-                          <span title="Tiene video / Canvas asociado" className="shrink-0 text-[#a7a7a7]">
+                          <span title="Tiene video" className="shrink-0 text-[#a7a7a7]">
                             <Film className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
                           </span>
                         )}
                       </div>
-                      <p className="truncate text-[11.5px] text-[#a7a7a7] group-hover:text-[#d0d0d0] xl:text-[12.5px]">
+                      <p className="truncate text-[12.5px] text-white/65 group-hover:text-white/85">
                         {track.artist}
                       </p>
                     </div>
@@ -585,10 +629,10 @@ export function MainContent({
                       onNavigate({
                         kind: 'AlbumDetail',
                         album: track.album,
-                        artist: track.artist,
+                        artist: albumArtist(track),
                       })
                     }
-                    className="truncate text-left text-[12.5px] text-[#a7a7a7] transition-colors @max-[460px]:hidden hover:text-white hover:underline xl:text-[13px]"
+                    className="cursor-pointer truncate text-left text-[12.5px] text-white/65 transition-colors @max-[460px]:hidden hover:text-white hover:underline xl:text-[13px]"
                   >
                     {track.album}
                   </button>
@@ -599,7 +643,7 @@ export function MainContent({
                       type="button"
                       title="Añadir a playlist"
                       onClick={() => onOpenAddToPlaylist(track.id)}
-                      className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b3b3b3] opacity-0 @max-[460px]:hidden group-hover:opacity-100 hover:scale-110 hover:text-white"
+                      className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-white/70 opacity-0 @max-[460px]:hidden group-hover:opacity-100 focus-visible:opacity-100 hover:scale-110 hover:text-white"
                     >
                       <CirclePlus className="h-4 w-4" strokeWidth={2} />
                     </button>
@@ -611,7 +655,7 @@ export function MainContent({
                       className={`surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full hover:scale-110 ${
                         track.favorite
                           ? 'opacity-100'
-                          : 'text-[#b3b3b3] opacity-0 group-hover:opacity-100 hover:text-white'
+                          : 'text-white/70 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-white'
                       }`}
                     >
                       <Heart
@@ -631,7 +675,7 @@ export function MainContent({
                         onClick={() =>
                           onRemoveFromPlaylist(collection.playlistId!, track.id)
                         }
-                        className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b3b3b3] opacity-0 @max-[460px]:hidden group-hover:opacity-100 hover:text-white"
+                        className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-white/70 opacity-0 @max-[460px]:hidden group-hover:opacity-100 focus-visible:opacity-100 hover:text-white"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -639,14 +683,14 @@ export function MainContent({
                       <button
                         type="button"
                         title="Quitar de la biblioteca"
-                        onClick={() => onDeleteTrack(track.id)}
-                        className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b3b3b3] opacity-0 @max-[460px]:hidden group-hover:opacity-100 hover:text-white"
+                        onClick={() => onDeleteTrack(track)}
+                        className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-white/70 opacity-0 @max-[460px]:hidden group-hover:opacity-100 focus-visible:opacity-100 hover:text-white"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     )}
 
-                    <span className="tabular-nums w-9 text-right text-[12px] font-medium text-[#b3b3b3] xl:w-10 xl:text-[12.5px]">
+                    <span className="tabular-nums w-9 text-right text-[12.5px] text-white/65 xl:w-10">
                       {formatTime(track.duration_secs)}
                     </span>
                   </div>
@@ -658,24 +702,53 @@ export function MainContent({
       </div>
     </main>
   );
-}
+}, sameData);
 
-function EmptyLibraryNotice({ onImportFolder }: { onImportFolder: () => void }) {
+/// Qué decir cuando no hay nada que mostrar, según dónde se esté.
+function EmptyNotice({
+  view,
+  search,
+  onImportFolder,
+  onSearchEverywhere,
+}: {
+  view: MainView;
+  search: string;
+  onImportFolder: () => void;
+  onSearchEverywhere: () => void;
+}) {
+  const query = search.trim();
+  let Icon = Disc3;
+  let title = 'Tu biblioteca está vacía';
+  let body = 'Arrastra aquí canciones o carpetas, o elige una carpeta de tu equipo.';
+  let action: { label: string; run: () => void } | null = { label: 'Importar carpeta', run: onImportFolder };
+
+  if (query) {
+    Icon = Search;
+    title = `Nada con «${query}»`;
+    body = 'Prueba con otra palabra: busca en títulos, artistas y álbumes.';
+    action = view.kind === 'AllSongs' ? null : { label: 'Buscar en toda tu biblioteca', run: onSearchEverywhere };
+  } else if (view.kind === 'Favorites') {
+    Icon = Heart;
+    title = 'Aún no tienes favoritas';
+    body = 'Pulsa el corazón de una canción y aparecerá aquí.';
+    action = null;
+  } else if (view.kind === 'PlaylistDetail') {
+    Icon = ListPlus;
+    title = 'Esta playlist está vacía';
+    body = 'En cualquier canción, pulsa el botón + para añadirla.';
+    action = null;
+  }
+
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl bg-white/[0.03] px-6 py-14 text-center">
-      <Disc3 className="mb-3 h-10 w-10 text-[#8e8e8e]" strokeWidth={1.7} />
-      <p className="text-[16px] font-bold text-white">No hay canciones en esta vista</p>
-      <p className="mt-1 max-w-sm text-[13px] text-[#a7a7a7]">
-        Arrastra archivos o carpetas MP3, FLAC, WAV, OGG, M4A o MP4 aquí, o importa una carpeta local.
-      </p>
-      <button
-        type="button"
-        onClick={onImportFolder}
-        className="surco-play-scale mt-4 cursor-pointer rounded-full px-5 py-2 text-[13px] font-bold text-black"
-        style={{ backgroundColor: 'var(--accent)' }}
-      >
-        Importar carpeta local
-      </button>
+    <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+      <Icon className="mb-3.5 h-9 w-9 text-white/55" strokeWidth={1.6} />
+      <p className="text-[16px] font-semibold text-balance text-white">{title}</p>
+      <p className="mt-1 max-w-xs text-[13px] text-pretty text-white/70">{body}</p>
+      {action && (
+        <button type="button" onClick={action.run} className="surco-pill mt-5 bg-white text-black hover:bg-white/88">
+          {action.label}
+        </button>
+      )}
     </div>
   );
 }

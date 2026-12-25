@@ -35,9 +35,69 @@ import type {
   ShuffleMode,
   Track,
 } from '../types/surco';
+import { useDismiss, useEscape } from '../utils/dismiss';
 import { formatTime } from '../utils/format';
 import { SoftCover } from './SoftCover';
 import { formatAudioSpecs, searchLyrics } from '../utils/lyrics';
+
+/// Pregunta antes de algo que no se puede deshacer.
+export function ConfirmModal({
+  title,
+  body,
+  action,
+  run,
+  onClose,
+}: {
+  title: string;
+  body: string;
+  action: string;
+  run: () => void;
+  onClose: () => void;
+}) {
+  useEscape(onClose);
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 p-4"
+      onClick={onClose}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        aria-describedby="confirm-body"
+        className="surco-pop animate-pop-in w-full max-w-sm rounded-2xl p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 id="confirm-title" className="text-[16px] font-semibold text-balance break-words text-white">
+          {title}
+        </h3>
+        <p id="confirm-body" className="mt-1.5 text-[13px] leading-relaxed text-pretty text-[#c4c4c4]">
+          {body}
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="surco-pill bg-white/10 text-white hover:bg-white/18"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => {
+              onClose();
+              run();
+            }}
+            className="surco-pill bg-white text-black hover:bg-white/88"
+          >
+            {action}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function AddToPlaylistModal({
   track,
@@ -53,29 +113,32 @@ export function AddToPlaylistModal({
   onClose: () => void;
 }) {
   const [newName, setNewName] = useState('');
+  useEscape(onClose);
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 p-4"
       onClick={onClose}
     >
       <div
-        className="animate-pop-in w-full max-w-sm surco-pop rounded-xl p-5"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-title"
+        className="animate-pop-in surco-pop w-full max-w-sm rounded-2xl p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] font-bold tracking-wider text-[#9c9c9c] uppercase">
+            <h3 id="add-title" className="text-[16px] font-semibold text-white">
               Añadir a playlist
-            </p>
-            <h3 className="mt-0.5 truncate text-[16px] font-bold text-white">
-              {track.title}
             </h3>
+            <p className="mt-0.5 truncate text-[12.5px] text-[#c4c4c4]">{track.title}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="surco-transition flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#a7a7a7] hover:bg-white/10 hover:text-white"
+            aria-label="Cerrar"
+            className="surco-transition flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#a7a7a7] hover:bg-white/10 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -103,10 +166,12 @@ export function AddToPlaylistModal({
                     </span>
                   </div>
                   <span
-                    className="text-[11.5px] font-semibold"
+                    className="shrink-0 pl-3 text-[11.5px] font-medium"
                     style={{ color: alreadyIn ? 'var(--accent)' : '#9c9c9c' }}
                   >
-                    {alreadyIn ? 'Añadida' : `${pl.track_ids.length} canciones`}
+                    {alreadyIn
+                      ? 'Añadida'
+                      : `${pl.track_ids.length} ${pl.track_ids.length === 1 ? 'canción' : 'canciones'}`}
                   </span>
                 </button>
               );
@@ -126,6 +191,8 @@ export function AddToPlaylistModal({
               }
             }}
             placeholder="Nueva playlist…"
+            aria-label="Nombre de la nueva playlist"
+            maxLength={100}
             className="min-w-0 flex-1 rounded-md bg-black/40 px-3 py-1.5 text-[12.5px] text-white placeholder-[#8a8a8a] outline-none ring-1 ring-white/10 focus:ring-white/35"
           />
           <button
@@ -136,8 +203,7 @@ export function AddToPlaylistModal({
               onCreateAndAdd(newName.trim(), track.id);
               setNewName('');
             }}
-            className="surco-transition flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[12px] font-bold text-black disabled:cursor-default disabled:opacity-40"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="surco-transition flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[12px] font-bold surco-accent disabled:cursor-default disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Crear</span>
@@ -163,6 +229,7 @@ export function LyricsModal({
   const [draft, setDraft] = useState(track.lyrics ?? '');
   const [searching, setSearching] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  useEscape(onClose);
 
   const search = async () => {
     setSearching(true);
@@ -188,13 +255,8 @@ export function LyricsModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 p-4"
       onClick={onClose}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.stopPropagation();
-        onClose();
-      }}
     >
       <div
         role="dialog"
@@ -262,8 +324,7 @@ export function LyricsModal({
           <button
             type="button"
             onClick={() => onSave(draft)}
-            className="surco-play-scale cursor-pointer rounded-full px-5 py-2 text-[13px] font-bold text-black"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="surco-play-scale cursor-pointer rounded-full px-5 py-2 text-[13px] font-bold surco-accent"
           >
             Guardar letra
           </button>
@@ -360,16 +421,7 @@ export function FocusCanvasModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onNext, onPrev]);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [menuOpen]);
+  useDismiss(menuRef, menuOpen, () => setMenuOpen(false));
 
   const computeRatio = (clientX: number) => {
     const el = progressRef.current;
@@ -524,7 +576,7 @@ export function FocusCanvasModal({
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10"
                     >
                       <X className="h-4 w-4 text-[#b8bcc4]" />
-                      <span>Quitar vídeo</span>
+                      <span>Quitar video</span>
                     </button>
                   ) : (
                     <button
@@ -536,7 +588,7 @@ export function FocusCanvasModal({
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10"
                     >
                       <Film className="h-4 w-4 text-[#b8bcc4]" />
-                      <span>Asociar vídeo</span>
+                      <span>Asociar video…</span>
                     </button>
                   )}
                   <div className="my-1 border-t border-white/10" />
@@ -685,7 +737,7 @@ export function FocusCanvasModal({
         {lyrics}
       </div>
 
-      <div className="relative z-10 mx-auto w-full max-w-[600px] shrink-0 px-4 pb-3">{stylePicker}</div>
+      <div className="relative z-10 mx-auto h-[118px] w-full max-w-[600px] shrink-0 px-4 pb-3">{stylePicker}</div>
     </div>
   );
 }
@@ -693,7 +745,7 @@ export function FocusCanvasModal({
 export function DropOverlay({ visible }: { visible: boolean }) {
   if (!visible) return null;
   return (
-    <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/72 backdrop-blur-sm">
+    <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/75">
       <div
         className="flex flex-col items-center rounded-2xl border-2 border-dashed px-10 py-8 text-center"
         style={{ borderColor: 'var(--accent)', backgroundColor: 'rgba(18,18,18,0.92)' }}
@@ -711,15 +763,16 @@ export function DropOverlay({ visible }: { visible: boolean }) {
 }
 
 export function Toast({ message }: { message: string | null }) {
-  if (!message) return null;
   return (
-    <div className="animate-pop-in pointer-events-none fixed bottom-24 left-1/2 z-50 -translate-x-1/2">
-      <div
-        className="rounded-full px-5 py-2 text-[13px] font-bold text-black shadow-[0_10px_30px_rgba(0,0,0,0.6)]"
-        style={{ backgroundColor: 'var(--accent)' }}
-      >
-        {message}
-      </div>
+    <div role="status" className="pointer-events-none fixed inset-x-4 bottom-24 z-[70] flex justify-center">
+      {message && (
+        <p
+          key={message}
+          className="surco-pop animate-pop-in max-w-md rounded-full px-5 py-2.5 text-center text-[13px] font-medium text-balance text-white"
+        >
+          {message}
+        </p>
+      )}
     </div>
   );
 }

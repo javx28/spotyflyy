@@ -222,9 +222,7 @@ pub async fn engine_import(
     if let Some(name) = list_name {
         let mut core = state.core.lock().expect("Mutex corrupto en engine_import");
         if let Some(playlist) = core.create_playlist_from_paths(&name, &paths) {
-            if !core.demo_mode {
-                core.state.save();
-            }
+            core.unsaved = true;
             result.message = format!("Playlist «{}» creada", playlist.name);
             result.playlists = core.state.playlists.clone();
         }
@@ -280,6 +278,7 @@ mod tests {
             muted: false,
             demo_mode: true,
             saved_full_size: None,
+            unsaved: false,
         };
         let paths = ["/m/01.mp3", "/m/02.mp3", "/m/perdida.mp3"].map(PathBuf::from);
         let made = core.create_playlist_from_paths("Para el auto", &paths).unwrap();
@@ -305,7 +304,7 @@ mod tests {
         assert_eq!(list_name.as_deref(), Some("Mi lista"));
         block_on(engine_remove(id)).unwrap();
         assert!(paths.len() > 1);
-        for item in crate::library::import_paths(&paths, &mut 1) {
+        for item in crate::library::read_media(paths, &mut 1) {
             let t = item.track;
             println!("{} | {} | {} | letra: {}", t.title, t.artist, t.album, t.lyrics.is_some());
             assert!(!t.title.is_empty() && !t.album.is_empty());
@@ -339,7 +338,7 @@ mod tests {
         let path = fetch_files(&id, &dir).unwrap().0.remove(0);
         block_on(engine_remove(id)).unwrap();
         assert!(path.with_extension("lrc").is_file());
-        let item = crate::library::import_paths(&[path], &mut 1).remove(0).track;
+        let item = crate::library::read_media(vec![path], &mut 1).remove(0).track;
         println!("{} | {} | letra: {}", item.title, item.artist, item.lyrics.is_some());
         assert_eq!(item.title, "Me at the zoo");
         assert!(item.lyrics.is_some());

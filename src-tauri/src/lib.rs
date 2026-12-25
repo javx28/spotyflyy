@@ -75,9 +75,11 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
-                let state = window.state::<AppState>();
-                let result = state.import_paths(paths);
-                let _ = window.emit("surco://library-imported", &result);
+                let (window, paths) = (window.clone(), paths.clone());
+                std::thread::spawn(move || {
+                    let result = window.state::<AppState>().import_paths(&paths);
+                    let _ = window.emit("surco://library-imported", &result);
+                });
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -99,7 +101,6 @@ pub fn run() {
             commands::add_track_to_playlist,
             commands::remove_track_from_playlist,
             commands::delete_track,
-            commands::restore_demo_library,
             commands::import_files_dialog,
             commands::import_folder_dialog,
             commands::import_paths_cmd,
@@ -125,14 +126,19 @@ pub fn run() {
             engine::engine_remove,
             engine::engine_import,
         ])
-        .run(tauri::generate_context!())
-        .expect("Error al ejecutar la aplicación Tauri Surco");
+        .build(tauri::generate_context!())
+        .expect("Error al ejecutar la aplicación Tauri Surco")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<AppState>().save_now();
+            }
+        });
 }
 
 #[cfg(test)]
 mod tests {
     use super::library::{
-        compute_dominant_color, create_demo_library, generate_procedural_cover, group_albums,
+        compute_dominant_color, cover_from_bytes, create_demo_library, generate_procedural_cover, group_albums,
         is_supported_audio, is_supported_video,
     };
     use super::model::{AppearanceConfig, PersistedState, UiMode, VinylConfig, VinylMaterial};
@@ -177,9 +183,35 @@ mod tests {
 
     #[test]
     fn calcula_color_dominante_de_caratula_procedural() {
-        let img = generate_procedural_cover("demo::sesiones", 128);
-        let dom = compute_dominant_color(&img);
+        let img = image::DynamicImage::ImageRgba8(generate_procedural_cover("demo::sesiones", 128));
+        let dom = compute_dominant_color(&img.to_rgb8());
         assert!(dom[0] > 0 || dom[1] > 0 || dom[2] > 0);
+
+        // Una portada apaisada se recorta; un JPEG cuadrado se usa sin volver a comprimirlo.
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        img.to_rgb8().write_to(&mut jpeg, image::ImageFormat::Jpeg).unwrap();
+        let first = cover_from_bytes(jpeg.get_ref()).unwrap().data_url;
+        assert_eq!(first, cover_from_bytes(jpeg.get_ref()).unwrap().data_url);
+        assert!(first.len() < jpeg.get_ref().len() * 4 / 3 + 40);
+        let mut wide = std::io::Cursor::new(Vec::new());
+        img.resize_exact(300, 100, image::imageops::FilterType::Nearest)
+            .write_to(&mut wide, image::ImageFormat::Png)
+            .unwrap();
+        assert!(cover_from_bytes(wide.get_ref()).unwrap().data_url.starts_with("data:image/jpeg"));
+        assert!(cover_from_bytes(b"no soy una imagen").is_none());
+    }
+
+    #[test]
+    fn un_disco_con_colaboraciones_es_un_solo_album() {
+        let (mut tracks, _) = create_demo_library();
+        for (track, artist) in tracks.iter_mut().zip(["Pitbull", "Pitbull, TJR", "Pitbull, Shakira"]) {
+            track.album = "Global Warming".to_string();
+            track.artist = artist.to_string();
+            track.album_artist = Some("Pitbull".to_string());
+        }
+        let albums = group_albums(&tracks[..3]);
+        assert_eq!(albums.len(), 1);
+        assert_eq!((albums[0].artist.as_str(), albums[0].track_ids.len()), ("Pitbull", 3));
     }
 
     #[test]

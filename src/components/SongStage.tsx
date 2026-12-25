@@ -8,6 +8,7 @@ import type { CoverPayload, StageViewMode, Track, VinylConfig } from '../types/s
 import { inkFor, lightenRgb, rgbToHex } from '../utils/format';
 import { findActiveLyricIndex, parseLyrics, splitWords, sungProgress } from '../utils/lyrics';
 import type { LyricLine } from '../utils/lyrics';
+import { Equalizer } from './Equalizer';
 import { VinylTurntable, type VinylTurntableHandle } from './VinylTurntable';
 
 export type SongTone = 'glass' | 'white' | 'cover' | 'accent';
@@ -165,7 +166,7 @@ export function SongStage({
           <div className="relative mt-[3cqw] mb-[1cqw] h-[max(3px,1cqw)] overflow-hidden rounded-full">
             <span className="absolute inset-0 bg-current opacity-25" />
             <span
-              className="surco-progress absolute inset-0 origin-left rounded-full bg-current"
+              className="absolute inset-0 origin-left rounded-full bg-current"
               style={{ transform: `scaleX(${ratio})` }}
             />
           </div>
@@ -190,7 +191,7 @@ export function SongStage({
               {track?.artist ?? 'Tu biblioteca'}
             </p>
           </div>
-          <Equalizer isPlaying={isPlaying} />
+          <Equalizer isPlaying={isPlaying} className="h-[6cqw] shrink-0 gap-[1cqw]" barClass="w-[1.2cqw] rounded-full bg-current" />
         </div>
       </PlayArea>
     );
@@ -264,7 +265,7 @@ export function SongStylePicker({
   return (
     <div className="flex w-full flex-col items-center gap-2">
       <StyleStrip styles={styles} mode={style.id} coverUrl={cover?.data_url} onPick={onModeChange} />
-      <div className="flex h-7 items-center gap-1" role="group" aria-label="Color">
+      <div className="flex items-center gap-1 empty:hidden" role="group" aria-label="Color">
         {style.tones?.map((t) => (
           <button
             key={t}
@@ -346,19 +347,6 @@ function CoverImage({ cover }: { cover?: CoverPayload }) {
   ) : (
     <span className="flex h-full w-full items-center justify-center bg-[#1f232b] text-white/60">
       <Music className="h-[28%] w-[28%]" />
-    </span>
-  );
-}
-
-function Equalizer({ isPlaying }: { isPlaying: boolean }) {
-  return (
-    <span className="flex h-[6cqw] shrink-0 items-end gap-[1cqw]" aria-hidden>
-      {[1, 2, 3].map((n) => (
-        <span
-          key={n}
-          className={`h-full w-[1.2cqw] origin-bottom rounded-full bg-current ${isPlaying ? `eq-bar-${n}` : 'scale-y-40'}`}
-        />
-      ))}
     </span>
   );
 }
@@ -586,6 +574,7 @@ function StyleStrip({
       aria-label="Cómo se ve la canción"
       onWheel={(e) => {
         // La rueda del ratón mueve la tira en horizontal.
+        e.stopPropagation(); // en la vista grande la rueda también cambia de canción
         if (e.deltaY) e.currentTarget.scrollLeft += e.deltaY;
       }}
       className="song-strip relative flex w-full gap-1.5 overflow-x-auto px-1 py-1"

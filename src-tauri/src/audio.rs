@@ -41,6 +41,7 @@ struct SharedAudioState {
     position_ms: AtomicU64,
     duration_ms: AtomicU64,
     error_flag: AtomicBool,
+    failed: AtomicBool,
 }
 
 /// Motor de audio asíncrono 100% local (Symphonia + PulseAudio/PipeWire dinámico).
@@ -60,6 +61,7 @@ impl AudioEngine {
             position_ms: AtomicU64::new(0),
             duration_ms: AtomicU64::new(0),
             error_flag: AtomicBool::new(false),
+            failed: AtomicBool::new(false),
         });
         let shared_clone = Arc::clone(&shared);
         thread::Builder::new()
@@ -91,6 +93,8 @@ impl AudioEngine {
                 duration: track.duration_secs.max(30.0),
             });
         }
+        // Se da por hecho ya: si el archivo no abre, el hilo de audio lo desmiente.
+        self.shared.playing.store(true, Ordering::SeqCst);
     }
 
     pub fn pause(&self) {
@@ -99,12 +103,15 @@ impl AudioEngine {
     }
 
     pub fn resume(&self) {
+        self.shared.playing.store(true, Ordering::SeqCst);
         let _ = self.tx.send(AudioCmd::Resume);
     }
 
     pub fn stop(&self) {
         self.shared.playing.store(false, Ordering::SeqCst);
         self.shared.position_ms.store(0, Ordering::SeqCst);
+        // Sin duración no hay nada que reanudar: el siguiente «reproducir» vuelve a abrir la canción.
+        self.shared.duration_ms.store(0, Ordering::SeqCst);
         let _ = self.tx.send(AudioCmd::Stop);
     }
 
@@ -138,6 +145,11 @@ impl AudioEngine {
 
     pub fn has_error(&self) -> bool {
         self.shared.error_flag.load(Ordering::Relaxed)
+    }
+
+    /// Devuelve true una sola vez cuando una canción no se pudo abrir.
+    pub fn take_failed(&self) -> bool {
+        self.shared.failed.swap(false, Ordering::SeqCst)
     }
 
     /// Devuelve true una sola vez cuando la pista actual terminó de reproducirse.
@@ -421,6 +433,13 @@ impl AudioSink {
             p.flush();
         }
     }
+
+    /// Deja sonar lo que queda en la cola del sistema antes de dar la canción por terminada.
+    fn drain(&mut self) {
+        if let AudioSink::Pulse(p) = self {
+            p.drain();
+        }
+    }
 }
 
 #[repr(C)]
@@ -456,6 +475,7 @@ struct PulseSink {
     handle: *mut c_void,
     write_fn: PaSimpleWriteFn,
     flush_fn: PaSimpleFlushFn,
+    drain_fn: PaSimpleFlushFn,
     free_fn: PaSimpleFreeFn,
 }
 
@@ -470,6 +490,8 @@ impl PulseSink {
                 *lib.get::<PaSimpleWriteFn>(b"pa_simple_write\0").ok()?;
             let flush_fn: PaSimpleFlushFn =
                 *lib.get::<PaSimpleFlushFn>(b"pa_simple_flush\0").ok()?;
+            let drain_fn: PaSimpleFlushFn =
+                *lib.get::<PaSimpleFlushFn>(b"pa_simple_drain\0").ok()?;
             let free_fn: PaSimpleFreeFn = *lib.get::<PaSimpleFreeFn>(b"pa_simple_free\0").ok()?;
 
             let app_name = CString::new("Surco").ok()?;
@@ -499,6 +521,7 @@ impl PulseSink {
                 handle,
                 write_fn,
                 flush_fn,
+                drain_fn,
                 free_fn,
             })
         }
@@ -524,6 +547,13 @@ impl PulseSink {
         unsafe {
             let mut err: c_int = 0;
             (self.flush_fn)(self.handle, &mut err);
+        }
+    }
+
+    fn drain(&mut self) {
+        unsafe {
+            let mut err: c_int = 0;
+            (self.drain_fn)(self.handle, &mut err);
         }
     }
 }
@@ -626,6 +656,7 @@ fn audio_worker(rx: Receiver<AudioCmd>, shared: Arc<SharedAudioState>, silent: b
                         *source = ActiveSource::None;
                         *playing = false;
                         shared.playing.store(false, Ordering::SeqCst);
+                        shared.failed.store(true, Ordering::SeqCst);
                     }
                 },
                 AudioCmd::PlayDemo { seed, duration } => {
@@ -653,10 +684,8 @@ fn audio_worker(rx: Receiver<AudioCmd>, shared: Arc<SharedAudioState>, silent: b
                     }
                 }
                 AudioCmd::Resume => {
-                    if !matches!(source, ActiveSource::None) {
-                        *playing = true;
-                        shared.playing.store(true, Ordering::SeqCst);
-                    }
+                    *playing = !matches!(source, ActiveSource::None);
+                    shared.playing.store(*playing, Ordering::SeqCst);
                 }
                 AudioCmd::Stop => {
                     *playing = false;
@@ -774,6 +803,9 @@ fn audio_worker(rx: Receiver<AudioCmd>, shared: Arc<SharedAudioState>, silent: b
                 }
             }
             None => {
+                if let Some((_, s)) = sink.as_mut() {
+                    s.drain();
+                }
                 playing = false;
                 shared.playing.store(false, Ordering::SeqCst);
                 shared.finished.store(true, Ordering::SeqCst);

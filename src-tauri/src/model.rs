@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn default_secondary_color() -> [u8; 3] {
     [245, 200, 92]
@@ -45,6 +45,9 @@ pub struct Track {
     pub bitrate_kbps: Option<u32>,
     #[serde(default)]
     pub lyrics: Option<String>,
+    /// Artista del disco entero; en las colaboraciones es distinto del de la canción.
+    #[serde(default)]
+    pub album_artist: Option<String>,
 }
 
 impl Track {
@@ -246,21 +249,37 @@ impl PersistedState {
 
     /// Carga el estado persistido si existe y es JSON válido.
     pub fn load() -> Option<Self> {
-        let path = Self::state_path()?;
-        let data = std::fs::read_to_string(path).ok()?;
-        serde_json::from_str(&data).ok()
+        Self::load_from(&Self::state_path()?)
+    }
+
+    fn load_from(path: &Path) -> Option<Self> {
+        let data = std::fs::read(path).ok()?;
+        let state = serde_json::from_slice(&data).ok();
+        if state.is_none() {
+            // Se aparta: el siguiente guardado escribiría una biblioteca vacía encima.
+            let _ = std::fs::rename(path, path.with_extension("json.roto"));
+        }
+        state
     }
 
     /// Guarda el estado completo en disco en formato JSON legible.
     pub fn save(&self) {
-        let Some(path) = Self::state_path() else {
-            return;
-        };
+        if let Some(path) = Self::state_path() {
+            self.save_to(&path);
+        }
+    }
+
+    /// Escribe al lado y luego renombra: un corte a medias no estropea la biblioteca guardada.
+    fn save_to(&self, path: &Path) {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(path, json);
+        let Ok(json) = serde_json::to_string_pretty(self) else {
+            return;
+        };
+        let partial = path.with_extension("json.nuevo");
+        if std::fs::write(&partial, json).is_ok() {
+            let _ = std::fs::rename(partial, path);
         }
     }
 }
@@ -339,4 +358,23 @@ pub struct ExportVideoResult {
 pub struct TrackCoverUpdate {
     pub track: Track,
     pub covers: HashMap<String, CoverPayload>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guarda_entera_y_aparta_un_archivo_roto() {
+        let dir = std::env::temp_dir().join(format!("surco-estado-{}", std::process::id()));
+        let path = dir.join("state.json");
+        let state = PersistedState { next_id: 321, ..Default::default() };
+        state.save_to(&path);
+        assert_eq!(PersistedState::load_from(&path).unwrap().next_id, 321);
+
+        std::fs::write(&path, "{\"tracks\": [").unwrap();
+        assert!(PersistedState::load_from(&path).is_none());
+        assert!(!path.exists() && dir.join("state.json.roto").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

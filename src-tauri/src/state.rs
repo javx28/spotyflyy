@@ -2,7 +2,7 @@
 
 use crate::audio::AudioEngine;
 use crate::library::{
-    create_demo_library, decode_cover_bytes, group_albums, import_paths, CoverStore,
+    cover_from_bytes, create_demo_library, find_media, group_albums, read_media, CoverStore,
 };
 use crate::model::{
     AppearanceConfig, BootstrapPayload, CoverPayload, ImportResult, PersistedState,
@@ -30,6 +30,8 @@ pub struct AppCore {
     pub muted: bool,
     pub demo_mode: bool,
     pub saved_full_size: Option<(f64, f64)>,
+    /// Hay cambios sin guardar: los escribe el hilo del reloj, para no hacerlo en cada paso de un arrastre.
+    pub unsaved: bool,
 }
 
 /// Estado compartido gestionado por Tauri.
@@ -101,6 +103,7 @@ impl AppState {
             muted: false,
             demo_mode,
             saved_full_size: None,
+            unsaved: false,
         }));
 
         Self { core, audio }
@@ -188,7 +191,10 @@ impl AppState {
         let mut core = self.core.lock().expect("Mutex corrupto en toggle_play_pause");
         if self.audio.is_playing() {
             self.audio.pause();
-        } else if self.audio.duration_secs() > 0.0 && core.current_track_id.is_some() {
+        } else if self.audio.duration_secs() > 0.0
+            && !self.audio.has_error()
+            && core.current_track_id.is_some()
+        {
             self.audio.resume();
         } else if let Some(id) = core
             .current_track_id
@@ -219,7 +225,12 @@ impl AppState {
         if core.queue.is_empty() {
             core.queue = core.state.tracks.iter().map(|t| t.id).collect();
         }
-        if !core.queue.is_empty() {
+        if core.shuffle_mode != ShuffleMode::Off && core.recent_history.len() > 1 {
+            // En aleatorio, la anterior es la que sonó antes, no la de arriba en la lista.
+            core.recent_history.pop();
+            let prev_id = core.recent_history[core.recent_history.len() - 1];
+            play_id_locked(&mut core, &self.audio, prev_id);
+        } else if !core.queue.is_empty() {
             let pos = core
                 .current_track_id
                 .and_then(|id| core.queue.iter().position(|&q| q == id))
@@ -233,103 +244,69 @@ impl AppState {
 
     /// Importa una lista de rutas de archivos o carpetas locales (audio o video) a la biblioteca.
     pub fn import_paths(&self, paths: &[PathBuf]) -> ImportResult {
-        let mut core = self.core.lock().expect("Mutex corrupto en import_paths");
-        if paths.is_empty() {
-            let tracks = core.state.tracks.clone();
-            let playlists = core.state.playlists.clone();
-            let covers = core.covers.collect_all(&tracks, &playlists);
-            return ImportResult {
-                added_count: 0,
-                message: "No se seleccionaron archivos.".to_string(),
-                albums: group_albums(&tracks),
-                tracks,
-                playlists,
-                covers,
-                playback: self.snapshot(&core),
-            };
-        }
+        let lock = || self.core.lock().expect("Mutex corrupto en import_paths");
 
-        let imported = import_paths(paths, &mut core.state.next_id);
-        if imported.is_empty() {
-            let tracks = core.state.tracks.clone();
-            let playlists = core.state.playlists.clone();
-            let covers = core.covers.collect_all(&tracks, &playlists);
-            return ImportResult {
-                added_count: 0,
-                message: "No se encontraron archivos de audio o video soportados.".to_string(),
-                albums: group_albums(&tracks),
-                tracks,
-                playlists,
-                covers,
-                playback: self.snapshot(&core),
-            };
-        }
-
-        let only_demos_before =
-            !core.state.tracks.is_empty() && core.state.tracks.iter().all(|t| t.is_demo());
-        if only_demos_before {
-            core.state.tracks.clear();
-            core.state.playlists.clear();
-            core.state.show_demos = false;
-            core.current_track_id = None;
-            self.audio.stop();
-        }
-
-        let mut added_count = 0usize;
-        let mut first_new_id = None;
-        for item in imported {
-            if let Some(img) = item.cover_image {
-                if !core.state.custom_covers.contains_key(&item.track.cover_key) {
-                    core.covers.insert_image(item.track.cover_key.clone(), img);
-                }
-            }
-            let already_exists = item.track.path.as_ref().is_some_and(|p| {
-                core.state
-                    .tracks
-                    .iter()
-                    .any(|existing| existing.path.as_ref() == Some(p))
+        // Los archivos se leen sin bloquear: la música y los botones siguen respondiendo.
+        let mut files = find_media(paths);
+        let found = files.len();
+        let mut next_id = {
+            let mut core = lock();
+            files.retain(|f| {
+                let known = |t: &Track| t.path.as_ref() == Some(f) || t.video_path.as_ref() == Some(f);
+                !core.state.tracks.iter().any(known)
             });
-            if !already_exists {
-                if first_new_id.is_none() {
-                    first_new_id = Some(item.track.id);
+            let first = core.state.next_id;
+            core.state.next_id += files.len() as u64;
+            first
+        };
+        let imported = read_media(files, &mut next_id);
+
+        let mut core = lock();
+        let added_count = imported.len();
+        let mut covers = HashMap::new();
+        if added_count > 0 {
+            if !core.state.tracks.is_empty() && core.state.tracks.iter().all(|t| t.is_demo()) {
+                core.state.tracks.clear();
+                core.state.playlists.clear();
+                core.state.show_demos = false;
+                core.current_track_id = None;
+                core.queue.clear();
+                self.audio.stop();
+            }
+
+            // La cola solo crece si era la biblioteca entera: importar no cambia la lista que suena.
+            let whole_library = core.queue.len() == core.state.tracks.len();
+            for item in imported {
+                let key = item.track.cover_key.clone();
+                if let Some(cover) = item.cover {
+                    if !core.state.custom_covers.contains_key(&key) {
+                        core.covers.insert(key.clone(), cover);
+                    }
+                }
+                covers.insert(key.clone(), core.covers.ensure_cover(&key));
+                if whole_library {
+                    core.queue.push(item.track.id);
                 }
                 core.state.tracks.push(item.track);
-                added_count += 1;
             }
+            if core.current_track_id.is_none() {
+                core.current_track_id = core.queue.first().copied();
+            }
+            core.unsaved = true;
         }
 
-        core.queue = core.state.tracks.iter().map(|t| t.id).collect();
-        if core.current_track_id.is_none() {
-            core.current_track_id = first_new_id.or_else(|| core.queue.first().copied());
-        }
-
-        if added_count > 0 && !core.demo_mode {
-            core.state.save();
-        }
-
-        let tracks = core.state.tracks.clone();
-        let playlists = core.state.playlists.clone();
-        let covers = core.covers.collect_all(&tracks, &playlists);
-        let albums = group_albums(&tracks);
-        let message = if added_count > 0 {
-            format!(
-                "Importadas {added_count} {} a tu biblioteca local",
-                if added_count == 1 {
-                    "pista"
-                } else {
-                    "pistas"
-                }
-            )
-        } else {
-            "Esos archivos ya estaban en tu biblioteca.".to_string()
+        let message = match added_count {
+            0 if found > 0 => "Esos archivos ya estaban en tu biblioteca".to_string(),
+            0 => "No encontré música ni videos ahí".to_string(),
+            1 => "1 canción añadida a tu biblioteca".to_string(),
+            n => format!("{n} canciones añadidas a tu biblioteca"),
         };
-
         ImportResult {
             added_count,
             message,
-            tracks,
-            playlists,
-            albums,
+            tracks: core.state.tracks.clone(),
+            playlists: core.state.playlists.clone(),
+            albums: group_albums(&core.state.tracks),
             covers,
             playback: self.snapshot(&core),
         }
@@ -343,16 +320,14 @@ impl AppState {
     ) -> Result<HashMap<String, CoverPayload>, String> {
         let bytes = std::fs::read(&image_path)
             .map_err(|e| format!("No se pudo leer la imagen seleccionada: {e}"))?;
-        let img = decode_cover_bytes(&bytes)
+        let cover = cover_from_bytes(&bytes)
             .ok_or_else(|| "El archivo no es una imagen válida (PNG/JPG/WEBP/BMP).".to_string())?;
 
         let mut core = self.core.lock().expect("Mutex corrupto en set_custom_cover");
-        core.covers.insert_image(cover_key.clone(), img);
-        core.state.custom_covers.insert(cover_key, image_path);
-        self.save_if_persistent(&core);
-        let tracks = core.state.tracks.clone();
-        let playlists = core.state.playlists.clone();
-        Ok(core.covers.collect_all(&tracks, &playlists))
+        core.covers.insert(cover_key.clone(), cover.clone());
+        core.state.custom_covers.insert(cover_key.clone(), image_path);
+        core.unsaved = true;
+        Ok(HashMap::from([(cover_key, cover)]))
     }
 
     /// Asigna una imagen personalizada como portada individual de una canción sin alterar otras pistas.
@@ -363,7 +338,7 @@ impl AppState {
     ) -> Result<TrackCoverUpdate, String> {
         let bytes = std::fs::read(&image_path)
             .map_err(|e| format!("No se pudo leer la imagen seleccionada: {e}"))?;
-        let img = decode_cover_bytes(&bytes)
+        let cover = cover_from_bytes(&bytes)
             .ok_or_else(|| "El archivo no es una imagen válida (PNG/JPG/WEBP/BMP).".to_string())?;
 
         let mut core = self
@@ -382,20 +357,18 @@ impl AppState {
             track.clone()
         };
 
-        core.covers.insert_image(cover_key.clone(), img);
-        core.state.custom_covers.insert(cover_key, image_path);
-        self.save_if_persistent(&core);
-        let tracks = core.state.tracks.clone();
-        let playlists = core.state.playlists.clone();
-        let covers = core.covers.collect_all(&tracks, &playlists);
+        core.covers.insert(cover_key.clone(), cover.clone());
+        core.state.custom_covers.insert(cover_key.clone(), image_path);
+        core.unsaved = true;
         Ok(TrackCoverUpdate {
             track: updated_track,
-            covers,
+            covers: HashMap::from([(cover_key, cover)]),
         })
     }
 
-    /// Elimina una portada personalizada y restaura la carátula original/procedural.
-    pub fn reset_custom_cover(&self, cover_key: &str) -> HashMap<String, CoverPayload> {
+    /// Elimina una portada personalizada y devuelve la original. Una playlist se queda sin portada
+    /// propia (`None`) y vuelve a mostrar la de su primera canción.
+    pub fn reset_custom_cover(&self, cover_key: &str) -> Option<CoverPayload> {
         let mut core = self
             .core
             .lock()
@@ -404,15 +377,25 @@ impl AppState {
         core.covers.remove(cover_key);
         let tracks_snapshot = core.state.tracks.clone();
         core.covers.warm_from_disk(&tracks_snapshot);
-        self.save_if_persistent(&core);
-        let playlists = core.state.playlists.clone();
-        core.covers.collect_all(&tracks_snapshot, &playlists)
+        core.unsaved = true;
+        (!cover_key.starts_with("playlist::")).then(|| core.covers.ensure_cover(cover_key))
     }
 
-    pub fn save_if_persistent(&self, core: &AppCore) {
-        if !core.demo_mode {
-            core.state.save();
-        }
+    /// Escribe lo pendiente al cerrar la app.
+    pub fn save_now(&self) {
+        save_pending(&self.core);
+    }
+}
+
+/// Guarda en disco si hubo cambios, sin retener el bloqueo mientras escribe.
+fn save_pending(core: &Mutex<AppCore>) {
+    let pending = {
+        let Ok(mut core) = core.lock() else { return };
+        let pending = std::mem::take(&mut core.unsaved) && !core.demo_mode;
+        pending.then(|| core.state.clone())
+    };
+    if let Some(state) = pending {
+        state.save();
     }
 }
 
@@ -519,7 +502,8 @@ pub fn pick_thematic_next(
 }
 
 /// Avanza la cola de reproducción respetando `RepeatMode` y `ShuffleMode`.
-fn advance_queue(core: &mut AppCore, audio: &AudioEngine, _auto_finish: bool) {
+/// «Repetir una» solo cuenta cuando la canción termina sola: el botón Siguiente sí avanza.
+fn advance_queue(core: &mut AppCore, audio: &AudioEngine, auto_finish: bool) {
     if core.queue.is_empty() {
         core.queue = core.state.tracks.iter().map(|t| t.id).collect();
     }
@@ -527,7 +511,7 @@ fn advance_queue(core: &mut AppCore, audio: &AudioEngine, _auto_finish: bool) {
         return;
     }
 
-    if core.repeat == RepeatMode::One {
+    if auto_finish && core.repeat == RepeatMode::One {
         if let Some(id) = core.current_track_id {
             play_id_locked(core, audio, id);
             return;
@@ -536,13 +520,12 @@ fn advance_queue(core: &mut AppCore, audio: &AudioEngine, _auto_finish: bool) {
 
     match core.shuffle_mode {
         ShuffleMode::Random if core.queue.len() > 1 => {
-            let mut rng = rand::thread_rng();
-            let mut candidate = core.queue[rng.gen_range(0..core.queue.len())];
-            if Some(candidate) == core.current_track_id {
-                candidate =
-                    core.queue[(rng.gen_range(0..core.queue.len()) + 1) % core.queue.len()];
+            let current = core.current_track_id;
+            let others: Vec<u64> = core.queue.iter().copied().filter(|&id| Some(id) != current).collect();
+            if !others.is_empty() {
+                let pick = others[rand::thread_rng().gen_range(0..others.len())];
+                play_id_locked(core, audio, pick);
             }
-            play_id_locked(core, audio, candidate);
             return;
         }
         ShuffleMode::Thematic if core.queue.len() > 1 => {
@@ -567,7 +550,7 @@ fn advance_queue(core: &mut AppCore, audio: &AudioEngine, _auto_finish: bool) {
     if pos + 1 < core.queue.len() {
         let next_id = core.queue[pos + 1];
         play_id_locked(core, audio, next_id);
-    } else if core.repeat == RepeatMode::All {
+    } else if core.repeat != RepeatMode::Off {
         let first = core.queue[0];
         play_id_locked(core, audio, first);
     } else {
@@ -589,7 +572,9 @@ pub fn spawn_playback_ticker(
 
             loop {
                 thread::sleep(Duration::from_millis(140));
+                save_pending(&core);
                 let finished = audio.take_finished();
+                let failed = audio.take_failed();
                 let snapshot = {
                     let mut guard = match core.lock() {
                         Ok(g) => g,
@@ -637,6 +622,7 @@ pub fn spawn_playback_ticker(
                     || was_playing != snapshot.is_playing
                     || last_track != snapshot.current_track_id
                     || finished
+                    || failed
                 {
                     was_playing = snapshot.is_playing;
                     last_track = snapshot.current_track_id;
@@ -709,12 +695,73 @@ impl AppCore {
     }
 }
 
-/// Helper rápido para guardar el estado si no estamos en modo demo efímero.
-pub fn persist(app: &AppState, core: &AppCore) {
-    app.save_if_persistent(core);
-}
-
 /// Devuelve `VinylConfig::default()` para el comando de restauración del vinilo.
 pub fn default_vinyl() -> VinylConfig {
     VinylConfig::default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn core(repeat: RepeatMode, shuffle_mode: ShuffleMode) -> AppCore {
+        let (tracks, _) = create_demo_library();
+        let queue: Vec<u64> = tracks.iter().map(|t| t.id).take(3).collect();
+        AppCore {
+            state: PersistedState { tracks, ..Default::default() },
+            covers: CoverStore::new(),
+            current_track_id: Some(queue[0]),
+            queue,
+            shuffle_mode,
+            recent_history: vec![],
+            repeat,
+            muted: false,
+            demo_mode: true,
+            saved_full_size: None,
+            unsaved: false,
+        }
+    }
+
+    #[test]
+    fn repetir_una_no_atasca_el_boton_siguiente() {
+        let audio = AudioEngine::new(true);
+        let mut core = core(RepeatMode::One, ShuffleMode::Off);
+        advance_queue(&mut core, &audio, true);
+        assert_eq!(core.current_track_id, Some(core.queue[0]));
+        advance_queue(&mut core, &audio, false);
+        assert_eq!(core.current_track_id, Some(core.queue[1]));
+    }
+
+    #[test]
+    fn el_aleatorio_nunca_repite_la_que_suena() {
+        let audio = AudioEngine::new(true);
+        let mut core = core(RepeatMode::All, ShuffleMode::Random);
+        for _ in 0..40 {
+            let before = core.current_track_id;
+            advance_queue(&mut core, &audio, true);
+            assert_ne!(core.current_track_id, before);
+        }
+    }
+
+    #[test]
+    fn importar_no_cambia_la_lista_que_suena() {
+        let dir = std::env::temp_dir().join(format!("surco-importar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("nueva.mp3"), b"").unwrap();
+        let mut inner = core(RepeatMode::All, ShuffleMode::Off);
+        inner.state.tracks[0].path = Some("/ya/estaba.mp3".into()); // así no es la biblioteca de ejemplo
+        let app = AppState {
+            core: Arc::new(Mutex::new(inner)),
+            audio: Arc::new(AudioEngine::new(true)),
+        };
+        let first = app.import_paths(&[dir.clone()]);
+        assert_eq!((first.added_count, first.playback.queue.len()), (1, 3));
+        assert_eq!(app.import_paths(&[dir.clone()]).added_count, 0);
+
+        app.core.lock().unwrap().queue = first.tracks.iter().map(|t| t.id).collect();
+        std::fs::write(dir.join("otra.mp3"), b"").unwrap();
+        let whole = app.import_paths(&[dir.clone()]);
+        assert_eq!(whole.playback.queue.len(), whole.tracks.len());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

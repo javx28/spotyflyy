@@ -4,6 +4,7 @@ import { Check, CircleAlert, LoaderCircle, X, Youtube } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { surcoBridge } from '../api/surcoBridge';
 import type { EngineJob, ImportResult } from '../types/surco';
+import { useEscape } from '../utils/dismiss';
 
 interface Download {
   id: string;
@@ -86,15 +87,10 @@ export function YouTubeImport({
     onActiveCount(activeIds.length);
   }, [activeIds.length, onActiveCount]);
 
+  useEscape(onClose, open);
   useEffect(() => {
-    if (!open) return;
-    inputRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    if (open) inputRef.current?.focus();
+  }, [open]);
 
   // Consulta una vuelta completa y espera antes de la siguiente, sin acumular peticiones.
   useEffect(() => {
@@ -174,19 +170,19 @@ export function YouTubeImport({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="youtube-title"
-        className="animate-pop-in flex max-h-full w-full max-w-md flex-col surco-pop rounded-xl p-5"
+        className="animate-pop-in flex max-h-full w-full max-w-md flex-col surco-pop rounded-2xl p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 id="youtube-title" className="text-[16px] font-bold text-white">
+            <h3 id="youtube-title" className="text-[16px] font-semibold text-white">
               Añadir de YouTube o Spotify
             </h3>
             <p className="mt-0.5 text-[12.5px] text-[#b3b3b3]">
@@ -255,8 +251,7 @@ export function YouTubeImport({
             <button
               type="submit"
               disabled={!url.trim() || adding}
-              className="surco-play-scale cursor-pointer rounded-full px-5 py-2 text-[13px] font-bold text-black disabled:cursor-default disabled:opacity-40"
-              style={{ backgroundColor: 'var(--accent)' }}
+              className="surco-play-scale cursor-pointer rounded-full px-5 py-2 text-[13px] font-bold surco-accent disabled:cursor-default disabled:opacity-40"
             >
               {adding ? 'Añadiendo…' : 'Añadir'}
             </button>
@@ -340,8 +335,7 @@ export function YouTubeButton({
       <Youtube className="h-4.5 w-4.5" strokeWidth={2} />
       {active > 0 && (
         <span
-          className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-black"
-          style={{ backgroundColor: 'var(--accent)' }}
+          className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold surco-accent"
         >
           {active}
         </span>

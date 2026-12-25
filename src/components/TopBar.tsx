@@ -5,14 +5,14 @@ import {
   ChevronRight,
   Disc3,
   FolderInput,
-  Maximize2,
-  PictureInPicture2,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { memo } from 'react';
 import type { RefObject } from 'react';
 import type { RightTab } from '../types/surco';
+import { sameData } from '../utils/format';
 import { YouTubeButton } from './YouTubeImport';
 
 interface TopBarProps {
@@ -29,12 +29,10 @@ interface TopBarProps {
   rightPanelOpen: boolean;
   activeRightTab: RightTab;
   onToggleRightTab: (tab: RightTab) => void;
-  onEnterCompact: () => void;
-  onOpenFocusMode: () => void;
   onLogoClick: () => void;
 }
 
-export function TopBar({
+export const TopBar = memo(function TopBar({
   canGoBack,
   canGoForward,
   onBack,
@@ -48,8 +46,6 @@ export function TopBar({
   rightPanelOpen,
   activeRightTab,
   onToggleRightTab,
-  onEnterCompact,
-  onOpenFocusMode,
   onLogoClick,
 }: TopBarProps) {
   const vinylActive = rightPanelOpen && activeRightTab === 'VinylEditor';
@@ -137,7 +133,7 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Derecha: 5 botones circulares solo icono sin etiquetas recargadas */}
+      {/* Derecha: añadir y personalizar. Compacto e inmersivo están en la barra de abajo */}
       <div className="flex shrink-0 items-center gap-1">
         <YouTubeButton active={youtubeActive} className={iconActionBtnClass} onClick={onOpenYouTube} />
 
@@ -162,29 +158,7 @@ export function TopBar({
         >
           <SlidersHorizontal className="h-4 w-4" strokeWidth={2} />
         </button>
-
-        <button
-          type="button"
-          onClick={onEnterCompact}
-          title="Modo compacto"
-          aria-label="Modo compacto"
-          className={iconActionBtnClass}
-          style={{ color: '#b3b3b3' }}
-        >
-          <PictureInPicture2 className="h-4 w-4" strokeWidth={2} />
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenFocusMode}
-          title="Vista inmersiva"
-          aria-label="Vista inmersiva"
-          className={iconActionBtnClass}
-          style={{ color: '#b3b3b3' }}
-        >
-          <Maximize2 className="h-4 w-4" strokeWidth={2} />
-        </button>
       </div>
     </header>
   );
-}
+}, sameData);

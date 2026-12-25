@@ -28,7 +28,7 @@ import type {
   StageViewMode,
   Track,
 } from '../types/surco';
-import { formatTime } from '../utils/format';
+import { albumArtist, formatTime } from '../utils/format';
 
 interface PlayerBarProps {
   currentTrack: Track | null;
@@ -101,7 +101,7 @@ export function PlayerBar({
       ? 'Aleatorio: desactivado (clic para activar)'
       : shuffleMode === 'Random'
         ? 'Aleatorio libre (clic para Aleatorio temático)'
-        : `Aleatorio temático activo${activeTheme ? ` • ${activeTheme}` : ''} (clic para desactivar)`;
+        : `Aleatorio temático activo${activeTheme ? `: ${activeTheme}` : ''} (clic para desactivar)`;
 
   return (
     <footer
@@ -154,7 +154,7 @@ export function PlayerBar({
                   onNavigate({
                     kind: 'AlbumDetail',
                     album: currentTrack.album,
-                    artist: currentTrack.artist,
+                    artist: albumArtist(currentTrack),
                   })
                 }
                 className="block max-w-full cursor-pointer truncate text-left text-[11px] text-[#a7a7a7] hover:text-white hover:underline xl:text-[11.5px]"
@@ -185,7 +185,7 @@ export function PlayerBar({
           </>
         ) : (
           <div className="flex items-center gap-3 text-[#8a8a8a]">
-            <div className="flex h-12 w-12 items-center justify-center rounded-md bg-[#1f1f1f]">
+            <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-white/8">
               <Music className="h-5 w-5" />
             </div>
             <span className="truncate text-[13px]">Sin reproducción activa</span>
@@ -294,7 +294,7 @@ export function PlayerBar({
         <button
           type="button"
           onClick={onToggleLyrics}
-          title={lyricsActive ? 'Volver al disco' : 'Ver letra'}
+          title={lyricsActive ? 'Ocultar letra' : 'Ver letra'}
           aria-label="Letra"
           className="surco-transition flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full hover:scale-105 hover:text-white"
           style={{ color: lyricsActive ? 'var(--accent)' : '#b3b3b3' }}
@@ -313,26 +313,24 @@ export function PlayerBar({
           <PanelRight className="h-4 w-4" strokeWidth={2} />
         </button>
 
-        <button
-          type="button"
-          onClick={onToggleMuted}
-          title={muted ? 'Activar sonido' : 'Silenciar'}
-          aria-label={muted ? 'Activar sonido' : 'Silenciar'}
-          className="surco-transition flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#b3b3b3] hover:scale-105 hover:text-white"
-        >
-          {muted || effectiveVolume <= 0.01 ? (
-            <VolumeX className="h-4 w-4" strokeWidth={2} />
-          ) : (
-            <Volume2 className="h-4 w-4" strokeWidth={2} />
-          )}
-        </button>
-
-        <div className="mx-0.5 w-20 shrink-0 max-[900px]:hidden xl:w-24">
-          <SpotifyRangeSlider
-            ratio={effectiveVolume}
-            onScrub={onVolumeChange}
-            ariaLabel="Volumen"
-          />
+        {/* En ventana angosta el volumen sale al pasar por el altavoz */}
+        <div className="group/vol relative flex shrink-0 items-center">
+          <button
+            type="button"
+            onClick={onToggleMuted}
+            title={muted ? 'Activar sonido' : 'Silenciar'}
+            aria-label={muted ? 'Activar sonido' : 'Silenciar'}
+            className="surco-transition flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#b3b3b3] hover:scale-105 hover:text-white"
+          >
+            {muted || effectiveVolume <= 0.01 ? (
+              <VolumeX className="h-4 w-4" strokeWidth={2} />
+            ) : (
+              <Volume2 className="h-4 w-4" strokeWidth={2} />
+            )}
+          </button>
+          <div className="surco-volume w-20 xl:w-24">
+            <SpotifyRangeSlider ratio={effectiveVolume} onScrub={onVolumeChange} ariaLabel="Volumen" step={0.05} />
+          </div>
         </div>
 
         <button
@@ -363,10 +361,13 @@ function SpotifyRangeSlider({
   ratio,
   onScrub,
   ariaLabel,
+  step,
 }: {
   ratio: number;
   onScrub: (ratio: number) => void;
   ariaLabel: string;
+  /// Cuánto mueven la rueda y las flechas; sin él, las flechas saltan 5 segundos en toda la app.
+  step?: number;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -403,6 +404,16 @@ function SpotifyRangeSlider({
         onScrub(computeRatio(e.clientX));
       }}
       onPointerCancel={() => setDragging(false)}
+      onWheel={(e) => {
+        if (step && e.deltaY) onScrub(Math.max(0, Math.min(1, ratio - Math.sign(e.deltaY) * step)));
+      }}
+      onKeyDown={(e) => {
+        const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+        if (!step || !way) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onScrub(Math.max(0, Math.min(1, ratio + way * step)));
+      }}
       className={`spotify-slider-track flex-1 ${dragging ? 'dragging' : ''}`}
     >
       <div className="spotify-slider-rail">

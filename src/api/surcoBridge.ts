@@ -640,6 +640,15 @@ export const surcoBridge = {
     return [...m.playlists];
   },
 
+  async renamePlaylist(playlistId: number, name: string): Promise<Playlist[]> {
+    if (isTauriEnv()) {
+      return invoke<Playlist[]>('rename_playlist', { playlistId, name });
+    }
+    const m = getMock();
+    m.playlists = m.playlists.map((p) => (p.id === playlistId ? { ...p, name: name.trim() } : p));
+    return [...m.playlists];
+  },
+
   async deletePlaylist(playlistId: number): Promise<Playlist[]> {
     if (isTauriEnv()) {
       return invoke<Playlist[]>('delete_playlist', { playlistId });
@@ -684,7 +693,7 @@ export const surcoBridge = {
     });
     return {
       added_count: 0,
-      message: 'Canción quitada de tu biblioteca.',
+      message: 'Canción quitada de tu biblioteca',
       tracks: [...m.tracks],
       playlists: [...m.playlists],
       albums: groupAlbumsFromTracks(m.tracks),
@@ -760,13 +769,13 @@ export const surcoBridge = {
     return { track: { ...tr }, covers: { ...m.covers } };
   },
 
-  async resetCoverImage(coverKey: string): Promise<Record<string, CoverPayload>> {
+  /// La portada original, o `null` si es una playlist: vuelve a usar la de su primera canción.
+  async resetCoverImage(coverKey: string): Promise<CoverPayload | null> {
     if (isTauriEnv()) {
-      return invoke<Record<string, CoverPayload>>('reset_cover_image', { coverKey });
+      return invoke<CoverPayload | null>('reset_cover_image', { coverKey });
     }
-    const m = getMock();
-    m.covers[coverKey] = generateProceduralCoverUrl(coverKey);
-    return { ...m.covers };
+    if (coverKey.startsWith('playlist::')) return null;
+    return generateProceduralCoverUrl(coverKey);
   },
 
   async pickTrackLyrics(trackId: number): Promise<Track | null> {

@@ -1,14 +1,14 @@
 //! Comandos IPC expuestos al frontend React mediante Tauri v2 (`#[tauri::command]`).
 
 use crate::library::{
-    create_demo_library, group_albums, SUPPORTED_EXTENSIONS, SUPPORTED_IMAGE_EXTENSIONS,
+    group_albums, SUPPORTED_EXTENSIONS, SUPPORTED_IMAGE_EXTENSIONS,
     SUPPORTED_LYRICS_EXTENSIONS, SUPPORTED_VIDEO_EXTENSIONS,
 };
 use crate::model::{
     AppearanceConfig, BootstrapPayload, CoverPayload, ExportVideoResult, ImportResult,
     PlaybackSnapshot, Playlist, ShuffleMode, Track, TrackCoverUpdate, VinylConfig, VisualPreset,
 };
-use crate::state::{default_vinyl, persist, AppState};
+use crate::state::{default_vinyl, AppState};
 use crate::video::export_track_to_mp4;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -67,7 +67,7 @@ pub fn set_volume(state: State<'_, AppState>, volume: f32) -> PlaybackSnapshot {
         core.muted = false;
         state.audio.set_muted(false);
     }
-    persist(&state, &core);
+    core.unsaved = true;
     state.snapshot(&core)
 }
 
@@ -117,7 +117,7 @@ pub fn toggle_favorite(state: State<'_, AppState>, track_id: u64) -> Option<Trac
     let mut core = state.core.lock().expect("Mutex corrupto en toggle_favorite");
     let updated = core.toggle_favorite(track_id);
     if updated.is_some() {
-        persist(&state, &core);
+        core.unsaved = true;
     }
     updated
 }
@@ -127,7 +127,7 @@ pub fn toggle_favorite(state: State<'_, AppState>, track_id: u64) -> Option<Trac
 pub fn create_playlist(state: State<'_, AppState>, name: String) -> Vec<Playlist> {
     let mut core = state.core.lock().expect("Mutex corrupto en create_playlist");
     if core.create_playlist(&name).is_some() {
-        persist(&state, &core);
+        core.unsaved = true;
     }
     core.state.playlists.clone()
 }
@@ -149,7 +149,7 @@ pub fn rename_playlist(
             .find(|p| p.id == playlist_id)
         {
             pl.name = trimmed.to_string();
-            persist(&state, &core);
+            core.unsaved = true;
         }
     }
     core.state.playlists.clone()
@@ -160,7 +160,7 @@ pub fn rename_playlist(
 pub fn delete_playlist(state: State<'_, AppState>, playlist_id: u64) -> Vec<Playlist> {
     let mut core = state.core.lock().expect("Mutex corrupto en delete_playlist");
     core.state.playlists.retain(|p| p.id != playlist_id);
-    persist(&state, &core);
+    core.unsaved = true;
     core.state.playlists.clone()
 }
 
@@ -183,7 +183,7 @@ pub fn add_track_to_playlist(
     {
         if !pl.track_ids.contains(&track_id) {
             pl.track_ids.push(track_id);
-            persist(&state, &core);
+            core.unsaved = true;
         }
     }
     core.state.playlists.clone()
@@ -207,7 +207,7 @@ pub fn remove_track_from_playlist(
         .find(|p| p.id == playlist_id)
     {
         pl.track_ids.retain(|&id| id != track_id);
-        persist(&state, &core);
+        core.unsaved = true;
     }
     core.state.playlists.clone()
 }
@@ -221,45 +221,25 @@ pub fn delete_track(state: State<'_, AppState>, track_id: u64) -> ImportResult {
         pl.track_ids.retain(|&id| id != track_id);
     }
     core.queue.retain(|&id| id != track_id);
+    core.recent_history.retain(|&id| id != track_id);
     if core.current_track_id == Some(track_id) {
         state.audio.stop();
         core.current_track_id = core.queue.first().copied();
     }
-    persist(&state, &core);
+    core.unsaved = true;
 
     let tracks = core.state.tracks.clone();
     let playlists = core.state.playlists.clone();
-    let covers = core.covers.collect_all(&tracks, &playlists);
     let albums = group_albums(&tracks);
     ImportResult {
         added_count: 0,
-        message: "Canción quitada de tu biblioteca.".to_string(),
+        message: "Canción quitada de tu biblioteca".to_string(),
         tracks,
         playlists,
         albums,
-        covers,
+        covers: HashMap::new(),
         playback: state.snapshot(&core),
     }
-}
-
-/// Restaura la biblioteca de demostración local.
-#[tauri::command]
-pub fn restore_demo_library(state: State<'_, AppState>) -> BootstrapPayload {
-    {
-        let mut core = state
-            .core
-            .lock()
-            .expect("Mutex corrupto en restore_demo_library");
-        let (tracks, playlists) = create_demo_library();
-        core.state.tracks = tracks;
-        core.state.playlists = playlists;
-        core.state.show_demos = true;
-        core.queue = core.state.tracks.iter().map(|t| t.id).collect();
-        core.current_track_id = core.queue.first().copied();
-        state.audio.stop();
-        persist(&state, &core);
-    }
-    state.bootstrap()
 }
 
 /// Abre un diálogo nativo para importar uno o varios archivos de audio o video locales.
@@ -300,7 +280,7 @@ pub async fn import_folder_dialog(
 }
 
 /// Importa rutas de archivos/carpetas enviadas directamente (p. ej. tras drag & drop).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn import_paths_cmd(state: State<'_, AppState>, paths: Vec<String>) -> ImportResult {
     let buf: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     state.import_paths(&buf)
@@ -335,7 +315,7 @@ pub async fn pick_cover_image(
 pub fn reset_cover_image(
     state: State<'_, AppState>,
     cover_key: String,
-) -> HashMap<String, CoverPayload> {
+) -> Option<CoverPayload> {
     state.reset_custom_cover(&cover_key)
 }
 
@@ -369,7 +349,7 @@ pub async fn pick_track_video(
         None
     };
     if updated.is_some() {
-        persist(&state, &core);
+        core.unsaved = true;
     }
     Ok(updated)
 }
@@ -388,7 +368,7 @@ pub fn clear_track_video(state: State<'_, AppState>, track_id: u64) -> Option<Tr
         None
     };
     if updated.is_some() {
-        persist(&state, &core);
+        core.unsaved = true;
     }
     updated
 }
@@ -413,7 +393,7 @@ pub fn update_track_theme(
         None
     };
     if updated.is_some() {
-        persist(&state, &core);
+        core.unsaved = true;
     }
     updated
 }
@@ -487,7 +467,7 @@ pub fn update_vinyl_config(state: State<'_, AppState>, config: VinylConfig) -> V
         .lock()
         .expect("Mutex corrupto en update_vinyl_config");
     core.state.vinyl = config.clone();
-    persist(&state, &core);
+    core.unsaved = true;
     config
 }
 
@@ -500,7 +480,7 @@ pub fn reset_vinyl_config(state: State<'_, AppState>) -> VinylConfig {
         .lock()
         .expect("Mutex corrupto en reset_vinyl_config");
     core.state.vinyl = def.clone();
-    persist(&state, &core);
+    core.unsaved = true;
     def
 }
 
@@ -515,7 +495,7 @@ pub fn update_appearance_config(
         .lock()
         .expect("Mutex corrupto en update_appearance_config");
     core.state.appearance = config.clone();
-    persist(&state, &core);
+    core.unsaved = true;
     config
 }
 
@@ -528,7 +508,7 @@ pub fn reset_appearance_config(state: State<'_, AppState>) -> AppearanceConfig {
         .lock()
         .expect("Mutex corrupto en reset_appearance_config");
     core.state.appearance = def.clone();
-    persist(&state, &core);
+    core.unsaved = true;
     def
 }
 
@@ -544,7 +524,7 @@ pub fn save_custom_preset(
         .lock()
         .expect("Mutex corrupto en save_custom_preset");
     if core.save_custom_preset(&name, appearance).is_some() {
-        persist(&state, &core);
+        core.unsaved = true;
     }
     core.state.custom_presets.clone()
 }
@@ -611,7 +591,7 @@ pub async fn pick_track_lyrics(
         None
     };
     if updated.is_some() {
-        persist(&state, &core);
+        core.unsaved = true;
     }
     Ok(updated)
 }
@@ -638,7 +618,7 @@ pub fn update_track_lyrics(
         None
     };
     if updated.is_some() {
-        persist(&state, &core);
+        core.unsaved = true;
     }
     updated
 }
@@ -699,6 +679,6 @@ pub fn delete_custom_preset(state: State<'_, AppState>, name: String) -> Vec<Vis
         .lock()
         .expect("Mutex corrupto en delete_custom_preset");
     core.state.custom_presets.retain(|p| p.name != name);
-    persist(&state, &core);
+    core.unsaved = true;
     core.state.custom_presets.clone()
 }
