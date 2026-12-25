@@ -2,6 +2,11 @@
 
 use crate::model::{AppearanceConfig, UiMode, VisualPreset};
 
+/// Aspecto con el que se abre Surco la primera vez y al restaurar: el cristal.
+pub fn initial_appearance() -> AppearanceConfig {
+    builtin_presets().swap_remove(1).appearance
+}
+
 /// Devuelve las 8 paletas visuales integradas de Surco.
 pub fn builtin_presets() -> Vec<VisualPreset> {
     vec![
@@ -17,7 +22,7 @@ pub fn builtin_presets() -> Vec<VisualPreset> {
                 mode: UiMode::Translucent,
                 translucent_opacity: 0.74,
                 translucent_blur: 0.72,
-                translucent_tint: [18, 22, 32],
+                translucent_tint: [30, 30, 32],
                 window_transparency: false,
                 opaque_bg: [18, 18, 18],
                 accent_color: [30, 215, 96],

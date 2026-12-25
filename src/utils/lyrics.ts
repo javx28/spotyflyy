@@ -67,6 +67,68 @@ export function findActiveLyricIndex(lines: LyricLine[], positionSecs: number): 
   return active;
 }
 
+const CJK_RE = /[\u3040-\u30ff\u3400-\u9fff]/;
+
+/// Palabras de una línea, cada una con su espacio final. El japonés y el chino, que no usan
+/// espacios, se cortan con el diccionario del navegador.
+export function splitWords(text: string): string[] {
+  const words: string[] = [];
+  for (const chunk of text.match(/\S+\s*/g) ?? []) {
+    if (!CJK_RE.test(chunk)) {
+      words.push(chunk);
+      continue;
+    }
+    const start = words.length;
+    for (const { segment, isWordLike } of new Intl.Segmenter('ja', { granularity: 'word' }).segment(chunk)) {
+      if (isWordLike || words.length === start) words.push(segment);
+      else words[words.length - 1] += segment;
+    }
+  }
+  return words;
+}
+
+/// Parte ya cantada (0 a 1) de la línea activa.
+// shortcut: el LRC solo dice cuándo empieza cada línea, así que el avance dentro de ella es una
+// estimación; con letras que traigan tiempo por palabra (<mm:ss>) habría que usar el dato real.
+export function sungProgress(lines: LyricLine[], active: number, positionSecs: number): number {
+  const start = lines[active]?.timeSecs;
+  if (start == null) return 0;
+  const natural = 0.8 + splitWords(lines[active].text).length * 0.6;
+  const next = lines[active + 1]?.timeSecs ?? Infinity;
+  const span = Math.max(0.3, Math.min(natural, (next - start) * 0.92));
+  return Math.max(0, Math.min(1, (positionSecs + 0.25 - start) / span));
+}
+
+export interface LyricsMatch {
+  duration: number;
+  syncedLyrics: string | null;
+  plainLyrics: string | null;
+}
+
+/// Elige la letra de la misma versión de la canción: con otra duración iría desfasada.
+export function pickLyrics(found: LyricsMatch[], durationSecs: number): string | null {
+  const diff = (m: LyricsMatch) => Math.abs(m.duration - durationSecs);
+  const byDuration = [...found].sort((a, b) => diff(a) - diff(b));
+  return (
+    byDuration.find((m) => m.syncedLyrics && diff(m) <= 3)?.syncedLyrics ??
+    byDuration.find((m) => m.plainLyrics)?.plainLyrics ??
+    null
+  );
+}
+
+/// Busca la letra en LRCLIB, una base pública y gratuita. Solo envía título y artista.
+export async function searchLyrics(track: Track): Promise<string | null> {
+  const query = new URLSearchParams({
+    track_name: track.title.replace(/[([].*?[)\]]/g, ' ').trim() || track.title,
+    artist_name: track.artist,
+  });
+  const res = await fetch(`https://lrclib.net/api/search?${query}`, {
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`LRCLIB respondió ${res.status}`);
+  return pickLyrics(await res.json(), track.duration_secs);
+}
+
 /// Construye la línea técnica audiófila (ej. "FLAC | 96.0 kHz | 24-bit | 2840 kbps") y la insignia HQ / Hi-Res.
 export function formatAudioSpecs(track: Track | null): {
   summary: string;

@@ -10,10 +10,13 @@ import {
   AddToPlaylistModal,
   DropOverlay,
   FocusCanvasModal,
+  LyricsModal,
   Toast,
 } from './components/ModalsAndToast';
 import { PlayerBar } from './components/PlayerBar';
 import { RightPanel } from './components/RightPanel';
+import { SongLyrics, SongStage, SongStylePicker, type SongTone } from './components/SongStage';
+import { YouTubeImport } from './components/YouTubeImport';
 import { TopBar } from './components/TopBar';
 import type { VinylTurntableHandle } from './components/VinylTurntable';
 import type {
@@ -39,6 +42,12 @@ import {
   rgbTupleStr,
   shiftRgb,
 } from './utils/format';
+
+const STAGE_KEY = 'surco.songStyle';
+const TONE_KEY = 'surco.songTone';
+
+/// Último estilo de canción que eligió el usuario.
+const savedStage = () => (localStorage.getItem(STAGE_KEY) ?? 'Vinyl') as StageViewMode;
 
 export function App() {
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -73,8 +82,15 @@ export function App() {
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
   const [compactMode, setCompactMode] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
-  const [stageViewMode, setStageViewMode] = useState<StageViewMode>('Vinyl');
+  const [stageViewMode, setStageViewMode] = useState<StageViewMode>(savedStage);
+  const [songTone, setSongTone] = useState(
+    () => (localStorage.getItem(TONE_KEY) ?? 'glass') as SongTone
+  );
+  const [lyricsModalId, setLyricsModalId] = useState<number | null>(null);
   const [focusModalOpen, setFocusModalOpen] = useState(false);
+  const [focusClosing, setFocusClosing] = useState(false);
+  // Sigue montado mientras se desliza al cerrarse.
+  const [rightPanelMounted, setRightPanelMounted] = useState(true);
   const [exportingVideo, setExportingVideo] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortBy>('Title');
@@ -82,10 +98,22 @@ export function App() {
   const [dragHovering, setDragHovering] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [youtubeOpen, setYoutubeOpen] = useState(false);
+  const [youtubeActive, setYoutubeActive] = useState(0);
+  const closeYouTube = useCallback(() => setYoutubeOpen(false), []);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const turntableRef = useRef<VinylTurntableHandle>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  // En ventana angosta la biblioteca se pliega sola para dejar sitio a las canciones.
+  useEffect(() => {
+    const narrow = window.matchMedia('(max-width: 940px)');
+    const apply = () => setSidebarCollapsed(narrow.matches);
+    if (narrow.matches) apply();
+    narrow.addEventListener('change', apply);
+    return () => narrow.removeEventListener('change', apply);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -145,10 +173,7 @@ export function App() {
         setRightTab('InterfaceStyle');
       }
       const st = params.get('stage');
-      if (st === 'cover') setStageViewMode('Cover');
-      else if (st === 'vinyl') setStageViewMode('Vinyl');
-      else if (st === 'lyrics') setStageViewMode('Lyrics');
-      else if (st === 'video') setStageViewMode('Video');
+      if (st) setStageViewMode((st[0].toUpperCase() + st.slice(1)) as StageViewMode);
 
       if (params.get('focus') === '1') {
         setFocusModalOpen(true);
@@ -195,10 +220,10 @@ export function App() {
       setStageViewMode('Video');
     } else {
       setStageViewMode((prev) =>
-        prev === 'Video' ? (compactMode ? 'Cover' : 'Vinyl') : prev
+        prev === 'Video' ? savedStage() : prev
       );
     }
-  }, [currentTrack?.id, currentTrack?.video_path, compactMode]);
+  }, [currentTrack?.id, currentTrack?.video_path]);
 
   const nextTrack = useMemo(() => {
     if (playback.queue.length === 0) return null;
@@ -237,11 +262,11 @@ export function App() {
 
       root.setProperty('--canvas-bg', rgbToHex(canvas));
       root.setProperty('--panel-bg', rgbToHex(bg));
+      root.setProperty('--main-bg', rgbToHex(bg));
       root.setProperty('--card-bg', rgbToHex(card));
       root.setProperty('--card-hover-bg', rgbToHex(hover));
       root.setProperty('--pill-bg', rgbToHex(pill));
       root.setProperty('--input-bg', rgbToHex(input));
-      root.setProperty('--player-bar-bg', rgbToHex(canvas));
       root.setProperty('--glass-blur', '0px');
       root.setProperty('--glass-border', 'rgba(255, 255, 255, 0)');
     } else {
@@ -258,9 +283,9 @@ export function App() {
       const [tr, tg, tb] = shiftRgb(baseColor, frostShift);
       const [cr, cg, cb] = shiftRgb(baseColor, frostShift + 14);
       const [pr, pg, pb] = shiftRgb(baseColor, frostShift + 24);
-      const [br, bg, bb] = shiftRgb(baseColor, -10);
 
       root.setProperty('--canvas-bg', 'transparent');
+      root.setProperty('--main-bg', 'transparent');
       root.setProperty('--panel-bg', `rgba(${tr}, ${tg}, ${tb}, ${(effectiveOp * 0.82).toFixed(3)})`);
       root.setProperty('--card-bg', `rgba(${cr}, ${cg}, ${cb}, ${(effectiveOp * 0.56).toFixed(3)})`);
       root.setProperty(
@@ -270,19 +295,21 @@ export function App() {
       root.setProperty('--pill-bg', `rgba(${pr}, ${pg}, ${pb}, ${(effectiveOp * 0.72).toFixed(3)})`);
       root.setProperty('--input-bg', `rgba(${cr}, ${cg}, ${cb}, ${(effectiveOp * 0.76).toFixed(3)})`);
       root.setProperty(
-        '--player-bar-bg',
-        `rgba(${br}, ${bg}, ${bb}, ${Math.min(0.95, effectiveOp * 0.88).toFixed(3)})`
-      );
-      root.setProperty(
         '--glass-blur',
         `${Math.round((appearance.mode === 'Translucent' ? 8 : 4) + blurAmt * 28)}px`
       );
       root.setProperty(
         '--glass-border',
-        `rgba(255, 255, 255, ${(0.07 + blurAmt * 0.11).toFixed(3)})`
+        `rgba(255, 255, 255, ${(0.05 + blurAmt * 0.04).toFixed(3)})`
       );
     }
   }, [appearance, currentCoverDominant]);
+
+  // El video se activa solo con las canciones que lo tienen: no cuenta como estilo elegido.
+  const pickStage = (mode: StageViewMode) => {
+    if (mode !== 'Video') localStorage.setItem(STAGE_KEY, mode);
+    setStageViewMode(mode);
+  };
 
   const navigate = useCallback((next: MainView) => {
     setMainView((curr) => {
@@ -353,7 +380,7 @@ export function App() {
       }
 
       if (e.key === 'Escape' && focusModalOpen) {
-        setFocusModalOpen(false);
+        setFocusClosing(true);
         return;
       }
 
@@ -431,12 +458,13 @@ export function App() {
       const updated = await surcoBridge.pickTrackLyrics(trackId);
       if (updated) {
         setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
-        setStageViewMode('Lyrics');
         showToast('Letra cargada');
+        return true;
       }
     } catch (err) {
       showToast(String(err));
     }
+    return false;
   };
 
   const handleUpdateTrackLyrics = async (trackId: number, lyrics: string | null) => {
@@ -464,7 +492,7 @@ export function App() {
     const updated = await surcoBridge.clearTrackVideo(trackId);
     if (updated) {
       setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
-      setStageViewMode(compactMode ? 'Cover' : 'Vinyl');
+      setStageViewMode(savedStage());
       showToast('Video desvinculado');
     }
   };
@@ -514,12 +542,70 @@ export function App() {
     ? Math.max(0, playback.queue.indexOf(currentTrack.id))
     : 0;
 
-  const openFocusMode = (initialStage?: StageViewMode) => {
-    if (initialStage) {
-      setStageViewMode(initialStage);
-    }
+  const openFocusMode = () => {
+    setFocusClosing(false);
     setFocusModalOpen(true);
   };
+
+  const seekTo = async (secs: number) => setPlayback(await surcoBridge.seekTo(secs));
+
+  const songStage = (
+    <SongStage
+      mode={stageViewMode}
+      tone={songTone}
+      track={currentTrack}
+      cover={currentTrack ? covers[currentTrack.cover_key] : undefined}
+      videoUrl={currentVideoUrl}
+      vinyl={vinyl}
+      accentColor={appearance.accent_color}
+      isPlaying={playback.is_playing}
+      positionSecs={playback.position_secs}
+      durationSecs={playback.duration_secs}
+      turntableRef={turntableRef}
+      onTogglePlayPause={async () => setPlayback(await surcoBridge.togglePlayPause())}
+      onSeek={seekTo}
+      onPickTrackCover={handlePickTrackCover}
+      onEditLyrics={setLyricsModalId}
+    />
+  );
+
+  const stylePicker = (
+    <SongStylePicker
+      mode={stageViewMode}
+      onModeChange={pickStage}
+      tone={songTone}
+      onToneChange={(tone) => {
+        localStorage.setItem(TONE_KEY, tone);
+        setSongTone(tone);
+      }}
+      cover={currentTrack ? covers[currentTrack.cover_key] : undefined}
+      accentColor={appearance.accent_color}
+      hasVideo={currentVideoUrl !== null}
+    />
+  );
+
+  const stageWithPicker = (
+    <div className="flex w-full flex-col items-center gap-3">
+      {songStage}
+      {stylePicker}
+    </div>
+  );
+
+  const lyricsTrack = tracks.find((t) => t.id === lyricsModalId);
+  const lyricsModal = lyricsTrack && (
+    <LyricsModal
+      key={lyricsTrack.id}
+      track={lyricsTrack}
+      onPickFile={async () => {
+        if (await handlePickTrackLyrics(lyricsTrack.id)) setLyricsModalId(null);
+      }}
+      onSave={async (lyrics) => {
+        await handleUpdateTrackLyrics(lyricsTrack.id, lyrics);
+        setLyricsModalId(null);
+      }}
+      onClose={() => setLyricsModalId(null)}
+    />
+  );
 
   if (compactMode) {
     return (
@@ -540,10 +626,7 @@ export function App() {
         <CompactPlayer
           track={currentTrack}
           cover={currentTrack ? covers[currentTrack.cover_key] : undefined}
-          videoUrl={currentVideoUrl}
-          stageMode={stageViewMode}
-          onStageModeChange={setStageViewMode}
-          vinyl={vinyl}
+          stage={stageWithPicker}
           appearance={appearance}
           isPlaying={playback.is_playing}
           positionSecs={playback.position_secs}
@@ -553,7 +636,6 @@ export function App() {
           shuffleMode={playback.shuffle_mode}
           alwaysOnTop={alwaysOnTop}
           exportingVideo={exportingVideo}
-          turntableRef={turntableRef}
           onExitCompact={(tab) => void handleExitCompact(tab)}
           onToggleAlwaysOnTop={() => void handleToggleAlwaysOnTop()}
           onTogglePlayPause={async () => {
@@ -578,12 +660,19 @@ export function App() {
           }}
           onToggleFavorite={handleToggleFavorite}
           onPickTrackCover={handlePickTrackCover}
-          onPickTrackLyrics={handlePickTrackLyrics}
-          onUpdateTrackLyrics={handleUpdateTrackLyrics}
+          onEditLyrics={setLyricsModalId}
           onPickTrackVideo={handlePickTrackVideo}
           onClearTrackVideo={handleClearTrackVideo}
           onExportTrackVideo={handleExportTrackVideo}
         />
+        {/* Aquí no hay ventana, pero las descargas en marcha se siguen importando */}
+        <YouTubeImport
+          open={false}
+          onClose={closeYouTube}
+          onImported={applyImportResult}
+          onActiveCount={setYoutubeActive}
+        />
+        {lyricsModal}
         <DropOverlay visible={dragHovering} />
         <Toast message={toastMsg} />
       </div>
@@ -605,7 +694,10 @@ export function App() {
         setDragHovering(false);
       }}
     >
-      <AmbientBackdrop appearance={appearance} dominantCover={currentCoverDominant} />
+      <AmbientBackdrop
+        appearance={appearance}
+        cover={currentTrack ? covers[currentTrack.cover_key] : undefined}
+      />
 
       <TopBar
         canGoBack={navBack.length > 0}
@@ -619,16 +711,18 @@ export function App() {
           const res = await surcoBridge.importFolderDialog();
           if (res) applyImportResult(res);
         }}
+        youtubeActive={youtubeActive}
+        onOpenYouTube={() => setYoutubeOpen(true)}
         rightPanelOpen={rightPanelOpen}
         activeRightTab={rightTab}
         onToggleRightTab={handleToggleRightTab}
         onEnterCompact={() => void handleEnterCompact()}
-        onOpenFocusMode={() => openFocusMode()}
+        onOpenFocusMode={openFocusMode}
         onLogoClick={() => navigate({ kind: 'AllSongs' })}
       />
 
       {/* Área principal de 3 tarjetas flotantes redondeadas */}
-      <div className="relative z-10 flex min-h-0 flex-1 gap-2 px-2 pb-1">
+      <div className="relative z-10 flex min-h-0 flex-1 gap-2.5 px-2.5 pb-2.5">
         <LeftSidebar
           tracks={tracks}
           playlists={playlists}
@@ -648,6 +742,7 @@ export function App() {
             const res = await surcoBridge.importFilesDialog();
             if (res) applyImportResult(res);
           }}
+          onOpenYouTube={() => setYoutubeOpen(true)}
           onCreatePlaylist={async (name) => {
             const next = await surcoBridge.createPlaylist(name);
             setPlaylists(next);
@@ -663,16 +758,15 @@ export function App() {
         />
 
         <MainContent
+          key={JSON.stringify(mainView)}
           mainView={mainView}
           tracks={tracks}
           playlists={playlists}
           albums={albums}
           covers={covers}
-          currentTrack={currentTrack}
           currentTrackId={playback.current_track_id}
           isPlaying={playback.is_playing}
           shuffleMode={playback.shuffle_mode}
-          activeTheme={playback.active_theme}
           searchQuery={searchQuery}
           sortBy={sortBy}
           onSortChange={setSortBy}
@@ -703,7 +797,6 @@ export function App() {
           }}
           onChangeCover={handleChangeCover}
           onResetCover={handleResetCover}
-          onOpenFocusMode={openFocusMode}
           onNavigate={navigate}
           onImportFolder={async () => {
             const res = await surcoBridge.importFolderDialog();
@@ -711,19 +804,25 @@ export function App() {
           }}
         />
 
-        {rightPanelOpen && (
+        {(rightPanelOpen || rightPanelMounted) && (
+          <div
+            inert={!rightPanelOpen}
+            onTransitionEnd={(e) => {
+              if (e.target === e.currentTarget) setRightPanelMounted(rightPanelOpen);
+            }}
+            className={`side-slot shrink-0 overflow-hidden ${
+              rightPanelOpen ? 'w-[276px] xl:w-[308px]' : '-ml-2.5 w-0 opacity-0'
+            }`}
+          >
           <RightPanel
             activeTab={rightTab}
             onTabChange={setRightTab}
             onClose={() => setRightPanelOpen(false)}
             currentTrack={currentTrack}
             nextTrack={nextTrack}
-            videoUrl={currentVideoUrl}
-            stageViewMode={stageViewMode}
-            onStageViewModeChange={setStageViewMode}
+            stage={focusModalOpen ? null : stageWithPicker}
             covers={covers}
             isPlaying={playback.is_playing}
-            positionSecs={playback.position_secs}
             progress={
               playback.duration_secs > 0
                 ? playback.position_secs / playback.duration_secs
@@ -736,13 +835,8 @@ export function App() {
             builtinPresets={builtinPresets}
             customPresets={customPresets}
             exportingVideo={exportingVideo}
-            turntableRef={turntableRef}
             onTogglePlayPause={async () => {
               const snap = await surcoBridge.togglePlayPause();
-              setPlayback(snap);
-            }}
-            onSeek={async (secs) => {
-              const snap = await surcoBridge.seekTo(secs);
               setPlayback(snap);
             }}
             onToggleFavorite={handleToggleFavorite}
@@ -753,7 +847,7 @@ export function App() {
             }}
             onNavigate={navigate}
             onPickTrackCover={handlePickTrackCover}
-            onPickTrackLyrics={handlePickTrackLyrics}
+            onEditLyrics={setLyricsModalId}
             onPickTrackVideo={handlePickTrackVideo}
             onClearTrackVideo={handleClearTrackVideo}
             onUpdateTrackTheme={handleUpdateTrackTheme}
@@ -786,6 +880,7 @@ export function App() {
               setCustomPresets(updated);
             }}
           />
+          </div>
         )}
       </div>
 
@@ -838,11 +933,11 @@ export function App() {
         onToggleFavorite={handleToggleFavorite}
         onToggleLyrics={() => {
           if (rightPanelOpen && rightTab === 'NowPlaying' && stageViewMode === 'Lyrics') {
-            setStageViewMode('Vinyl');
+            pickStage('Vinyl');
           } else {
             setRightTab('NowPlaying');
             setRightPanelOpen(true);
-            setStageViewMode('Lyrics');
+            pickStage('Lyrics');
           }
         }}
         onToggleRightPanel={() => {
@@ -886,21 +981,19 @@ export function App() {
         <FocusCanvasModal
           track={currentTrack}
           cover={currentTrack ? covers[currentTrack.cover_key] : undefined}
-          nextTrack={nextTrack}
-          nextCover={nextTrack ? covers[nextTrack.cover_key] : undefined}
-          videoUrl={currentVideoUrl}
-          stageMode={stageViewMode}
-          onStageModeChange={setStageViewMode}
-          vinyl={vinyl}
-          accentColor={appearance.accent_color}
+          stage={songStage}
+          stylePicker={stylePicker}
+          lyrics={
+            <SongLyrics
+              mode={stageViewMode}
+              track={currentTrack}
+              positionSecs={playback.position_secs}
+              onSeek={seekTo}
+            />
+          }
           isPlaying={playback.is_playing}
           positionSecs={playback.position_secs}
           durationSecs={playback.duration_secs}
-          progress={
-            playback.duration_secs > 0
-              ? playback.position_secs / playback.duration_secs
-              : 0
-          }
           muted={playback.muted}
           shuffleMode={playback.shuffle_mode}
           exportingVideo={exportingVideo}
@@ -931,7 +1024,7 @@ export function App() {
           onToggleFavorite={handleToggleFavorite}
           onOpenAddToPlaylist={(trackId) => setAddModalTrackId(trackId)}
           onPickTrackCover={handlePickTrackCover}
-          onPickTrackLyrics={handlePickTrackLyrics}
+          onEditLyrics={setLyricsModalId}
           onPickTrackVideo={handlePickTrackVideo}
           onClearTrackVideo={handleClearTrackVideo}
           onOpenRightTab={(tab) => {
@@ -939,10 +1032,19 @@ export function App() {
             setRightPanelOpen(true);
           }}
           onExportVideo={handleExportTrackVideo}
-          onClose={() => setFocusModalOpen(false)}
+          closing={focusClosing}
+          onClose={() => setFocusClosing(true)}
+          onClosed={() => setFocusModalOpen(false)}
         />
       )}
 
+      <YouTubeImport
+        open={youtubeOpen}
+        onClose={closeYouTube}
+        onImported={applyImportResult}
+        onActiveCount={setYoutubeActive}
+      />
+      {lyricsModal}
       <DropOverlay visible={dragHovering} />
       <Toast message={toastMsg} />
     </div>

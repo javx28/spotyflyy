@@ -351,19 +351,19 @@ export function VinylTurntable({
           ctx.roundRect(half - pw / 2, half + labelR * 0.32, pw, ph, 8);
           ctx.fill();
           ctx.fillStyle = txtColor;
-          ctx.font = `700 ${Math.round(labelR * 0.19)}px "Red Hat Text", sans-serif`;
+          ctx.font = `700 ${Math.round(labelR * 0.19)}px "Adwaita Sans", sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(mainText, half, half + labelR * 0.32 + ph / 2);
         } else {
           ctx.fillStyle = txtColor;
-          ctx.font = `700 ${Math.round(labelR * 0.2)}px "Red Hat Text", sans-serif`;
+          ctx.font = `700 ${Math.round(labelR * 0.2)}px "Adwaita Sans", sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(mainText, half, half - labelR * 0.44);
 
           ctx.globalAlpha = 0.82;
-          ctx.font = `500 ${Math.round(labelR * 0.15)}px "Red Hat Text", sans-serif`;
+          ctx.font = `500 ${Math.round(labelR * 0.15)}px "Adwaita Sans", sans-serif`;
           ctx.fillText(subText, half, half + labelR * 0.46);
           ctx.globalAlpha = 1;
         }

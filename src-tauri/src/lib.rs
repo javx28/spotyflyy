@@ -2,6 +2,9 @@
 
 mod audio;
 mod commands;
+mod engine;
+#[cfg(target_os = "linux")]
+mod glass;
 mod library;
 mod model;
 mod presets;
@@ -64,6 +67,10 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             spawn_playback_ticker(handle, ticker_core, ticker_audio);
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                glass::enable(&window)?;
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -113,6 +120,10 @@ pub fn run() {
             commands::reset_appearance_config,
             commands::save_custom_preset,
             commands::delete_custom_preset,
+            engine::engine_add,
+            engine::engine_status,
+            engine::engine_remove,
+            engine::engine_import,
         ])
         .run(tauri::generate_context!())
         .expect("Error al ejecutar la aplicación Tauri Surco");
@@ -175,6 +186,7 @@ mod tests {
     fn ocho_paletas_cubren_ambos_modos_y_colores_variados() {
         let presets = builtin_presets();
         assert_eq!(presets.len(), 8);
+        assert_eq!(PersistedState::default().appearance.mode, UiMode::Translucent);
         assert!(presets.iter().any(|p| p.appearance.mode == UiMode::DarkOpaque));
         assert!(presets.iter().any(|p| p.appearance.mode == UiMode::Translucent));
         assert!(presets.iter().any(|p| p.appearance.accent_color != [30, 215, 96]));

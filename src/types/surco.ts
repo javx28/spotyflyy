@@ -20,7 +20,17 @@ export type LibraryFilter = 'All' | 'Playlists' | 'Albums';
 
 export type RightTab = 'NowPlaying' | 'VinylEditor' | 'InterfaceStyle';
 
-export type StageViewMode = 'Cover' | 'Vinyl' | 'Lyrics' | 'Video';
+export type StageViewMode =
+  | 'Cover'
+  | 'Vinyl'
+  | 'Lyrics'
+  | 'Card'
+  | 'Sticker'
+  | 'Karaoke'
+  | 'Word'
+  | 'Typewriter'
+  | 'Blocks'
+  | 'Video';
 
 export type SortBy = 'Title' | 'Artist' | 'Album' | 'Duration';
 
@@ -152,4 +162,16 @@ export interface ImportResult {
 export interface ExportVideoResult {
   output_path: string;
   message: string;
+}
+
+/// Descarga en marcha en yt-media-engine, el transformador de YouTube.
+export interface EngineJob {
+  job_id: string;
+  status: 'queued' | 'downloading' | 'processing' | 'review' | 'completed' | 'failed' | 'cancelled';
+  progress: number;
+  stage: string | null;
+  title: string | null;
+  error: string | null;
+  /** Aviso de una descarga que sí terminó, por ejemplo canciones que faltan. */
+  note?: string | null;
 }

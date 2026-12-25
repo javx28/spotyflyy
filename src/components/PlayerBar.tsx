@@ -56,7 +56,7 @@ interface PlayerBarProps {
   onToggleLyrics: () => void;
   onToggleRightPanel: () => void;
   onEnterCompact: () => void;
-  onOpenFocusMode: (initialStage?: StageViewMode) => void;
+  onOpenFocusMode: () => void;
   onNavigate: (view: MainView) => void;
 }
 
@@ -105,8 +105,7 @@ export function PlayerBar({
 
   return (
     <footer
-      className="relative z-20 grid h-[72px] shrink-0 grid-cols-[minmax(180px,28%)_minmax(300px,1fr)_minmax(180px,28%)] items-center gap-3 px-3.5 transition-colors duration-200 xl:h-[76px] xl:px-4"
-      style={{ backgroundColor: 'var(--player-bar-bg)' }}
+      className="surco-panel relative z-20 mx-2.5 mb-2.5 grid h-[68px] shrink-0 grid-cols-[minmax(180px,28%)_minmax(300px,1fr)_minmax(180px,28%)] items-center gap-3 px-3"
     >
       {/* Izquierda: carátula + título + artista + corazón */}
       <div className="flex min-w-0 items-center gap-2.5 xl:gap-3">
@@ -115,17 +114,18 @@ export function PlayerBar({
             <button
               type="button"
               onClick={() =>
-                onOpenFocusMode(currentTrack.video_path ? 'Video' : 'Cover')
+                onOpenFocusMode()
               }
               title="Abrir vista inmersiva"
               aria-label={`Abrir vista inmersiva de ${currentTrack.title}`}
-              className="group relative h-12 w-12 shrink-0 cursor-pointer overflow-hidden rounded-md bg-[#242424] shadow-md ring-[1.5px] ring-white/25 transition-all duration-150 hover:ring-[var(--accent)] xl:h-[52px] xl:w-[52px]"
+              className="group relative h-12 w-12 shrink-0 cursor-pointer overflow-hidden rounded-lg bg-white/8"
             >
               {coverUrl ? (
                 <img
+                  key={coverUrl}
                   src={coverUrl}
                   alt={currentTrack.album}
-                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                  className="song-in h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                 />
               ) : (
                 <div className="flex h-full w-full items-center justify-center">
@@ -141,7 +141,7 @@ export function PlayerBar({
               <button
                 type="button"
                 onClick={() =>
-                  onOpenFocusMode(currentTrack.video_path ? 'Video' : 'Cover')
+                  onOpenFocusMode()
                 }
                 title="Abrir vista inmersiva"
                 className="block max-w-full cursor-pointer truncate text-left text-[13px] font-semibold text-white hover:underline xl:text-[13.5px]"
@@ -327,7 +327,7 @@ export function PlayerBar({
           )}
         </button>
 
-        <div className="mx-0.5 w-20 xl:w-24">
+        <div className="mx-0.5 w-20 shrink-0 max-[900px]:hidden xl:w-24">
           <SpotifyRangeSlider
             ratio={effectiveVolume}
             onScrub={onVolumeChange}

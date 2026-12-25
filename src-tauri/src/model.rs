@@ -228,7 +228,7 @@ impl Default for PersistedState {
             tracks: Vec::new(),
             playlists: Vec::new(),
             vinyl: VinylConfig::default(),
-            appearance: AppearanceConfig::default(),
+            appearance: crate::presets::initial_appearance(),
             custom_presets: Vec::new(),
             volume: 0.80,
             show_demos: true,

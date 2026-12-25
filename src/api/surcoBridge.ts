@@ -6,6 +6,7 @@ import type {
   AppearanceConfig,
   BootstrapPayload,
   CoverPayload,
+  EngineJob,
   ExportVideoResult,
   ImportResult,
   PlaybackSnapshot,
@@ -241,7 +242,7 @@ function createMockMemory(): MockMemory {
         mode: 'Translucent',
         translucent_opacity: 0.74,
         translucent_blur: 0.72,
-        translucent_tint: [18, 22, 32],
+        translucent_tint: [30, 30, 32],
         window_transparency: false,
         opaque_bg: [18, 18, 18],
         accent_color: [30, 215, 96],
@@ -342,7 +343,7 @@ function createMockMemory(): MockMemory {
       ? { ...builtin_presets[3].appearance }
       : modeParam === 'transparent'
         ? { ...builtin_presets[6].appearance }
-        : defaultAppearanceConfig();
+        : { ...builtin_presets[1].appearance };
 
   const vinylParam = params.get('vinyl');
   const vinyl = defaultVinylConfig();
@@ -706,6 +707,23 @@ export const surcoBridge = {
     return null;
   },
 
+  async engineAdd(url: string, video: boolean, name: string): Promise<EngineJob> {
+    if (!isTauriEnv()) throw 'Solo funciona en la app instalada.';
+    return invoke<EngineJob>('engine_add', { url, video, name });
+  },
+
+  async engineStatus(jobId: string): Promise<EngineJob | null> {
+    return isTauriEnv() ? invoke<EngineJob | null>('engine_status', { jobId }) : null;
+  },
+
+  async engineRemove(jobId: string): Promise<void> {
+    if (isTauriEnv()) await invoke('engine_remove', { jobId });
+  },
+
+  async engineImport(jobId: string): Promise<ImportResult> {
+    return invoke<ImportResult>('engine_import', { jobId });
+  },
+
   async pickCoverImage(coverKey: string): Promise<Record<string, CoverPayload> | null> {
     if (isTauriEnv()) {
       return invoke<Record<string, CoverPayload> | null>('pick_cover_image', { coverKey });
@@ -865,7 +883,7 @@ export const surcoBridge = {
       return invoke<AppearanceConfig>('reset_appearance_config');
     }
     const m = getMock();
-    m.appearance = defaultAppearanceConfig();
+    m.appearance = { ...m.builtin_presets[1].appearance };
     return { ...m.appearance };
   },
 

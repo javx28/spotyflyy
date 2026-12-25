@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { RefObject } from 'react';
 import type { RightTab } from '../types/surco';
+import { YouTubeButton } from './YouTubeImport';
 
 interface TopBarProps {
   canGoBack: boolean;
@@ -23,6 +24,8 @@ interface TopBarProps {
   onSearchChange: (q: string) => void;
   searchInputRef: RefObject<HTMLInputElement | null>;
   onImportFolder: () => void;
+  youtubeActive: number;
+  onOpenYouTube: () => void;
   rightPanelOpen: boolean;
   activeRightTab: RightTab;
   onToggleRightTab: (tab: RightTab) => void;
@@ -40,6 +43,8 @@ export function TopBar({
   onSearchChange,
   searchInputRef,
   onImportFolder,
+  youtubeActive,
+  onOpenYouTube,
   rightPanelOpen,
   activeRightTab,
   onToggleRightTab,
@@ -57,17 +62,16 @@ export function TopBar({
     'surco-transition flex h-8 w-8 cursor-pointer items-center justify-center rounded-full hover:bg-white/[0.08] hover:text-white';
 
   return (
-    <header className="relative z-20 flex h-12 shrink-0 items-center justify-between gap-2 px-3">
+    <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-2 px-3">
       {/* Izquierda: emblema circular Surco + flechas de historial limpias */}
       <div className="flex shrink-0 items-center gap-1.5">
         <button
           type="button"
           onClick={onLogoClick}
           title="Surco — Ir a todas tus canciones"
-          className="surco-play-scale flex h-8 w-8 cursor-pointer items-center justify-center rounded-full xl:h-9 xl:w-9"
-          style={{ backgroundColor: 'var(--accent)' }}
+          className="surco-play-scale flex h-8 w-8 cursor-pointer items-center justify-center rounded-full"
         >
-          <Disc3 className="h-4.5 w-4.5 text-black xl:h-5 xl:w-5" strokeWidth={2.4} />
+          <Disc3 className="h-5.5 w-5.5 text-white" strokeWidth={2} />
         </button>
 
         <div className="ml-0.5 flex items-center gap-0.5">
@@ -95,8 +99,8 @@ export function TopBar({
       {/* Centro: buscador tipo píldora estilo Spotify Desktop + botón importar carpeta */}
       <div className="mx-2 flex min-w-0 flex-1 max-w-[360px] items-center xl:max-w-[440px]">
         <div
-          className="surco-transition group flex h-9 w-full items-center rounded-full px-3 ring-1 ring-transparent focus-within:bg-[#2a2a2a] focus-within:ring-white/30 hover:bg-[#282828] xl:h-10 xl:px-3.5"
-          style={{ backgroundColor: 'var(--input-bg)' }}
+          className="surco-transition group flex h-9 w-full items-center rounded-full px-3 ring-1 ring-transparent focus-within:ring-white/30 xl:h-10 xl:px-3.5"
+          style={{ backgroundColor: 'rgba(255, 255, 255, 0.09)' }}
         >
           <Search
             className="mr-2 h-4 w-4 shrink-0 text-[#b3b3b3] transition-colors group-focus-within:text-white xl:mr-2.5 xl:h-4.5 xl:w-4.5"
@@ -107,7 +111,7 @@ export function TopBar({
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="¿Qué quieres reproducir?"
+            placeholder="Buscar"
             aria-label="Buscar en tu biblioteca local"
             className="min-w-0 w-full bg-transparent text-[13px] font-medium text-white placeholder-[#9c9c9c] outline-none xl:text-[13.5px]"
           />
@@ -133,8 +137,10 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Derecha: 4 botones circulares solo icono sin etiquetas recargadas */}
+      {/* Derecha: 5 botones circulares solo icono sin etiquetas recargadas */}
       <div className="flex shrink-0 items-center gap-1">
+        <YouTubeButton active={youtubeActive} className={iconActionBtnClass} onClick={onOpenYouTube} />
+
         <button
           type="button"
           onClick={() => onToggleRightTab('VinylEditor')}

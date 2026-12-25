@@ -243,12 +243,13 @@ fn read_video_track_metadata(path: &Path, next_id: &mut u64) -> Option<ImportedT
     let id = *next_id;
     *next_id += 1;
     let album = fallback_album;
-    let artist = "Video musical".to_string();
+    let (tag_title, tag_artist) = read_video_tags(path);
+    let artist = tag_artist.unwrap_or_else(|| "Video musical".to_string());
     let cover_key = format!("track::{id}");
 
     let track = Track {
         id,
-        title: fallback_title,
+        title: tag_title.unwrap_or(fallback_title),
         artist,
         album,
         duration_secs,
@@ -269,6 +270,20 @@ fn read_video_track_metadata(path: &Path, next_id: &mut u64) -> Option<ImportedT
     };
 
     Some(ImportedTrack { track, cover_image })
+}
+
+/// Título y artista guardados dentro del video, si los trae.
+fn read_video_tags(path: &Path) -> (Option<String>, Option<String>) {
+    let Ok(file) = Probe::open(path).and_then(|p| p.read()) else {
+        return (None, None);
+    };
+    let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) else {
+        return (None, None);
+    };
+    let clean = |text: Option<std::borrow::Cow<'_, str>>| {
+        text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+    };
+    (clean(tag.title()), clean(tag.artist()))
 }
 
 fn find_sibling_video(audio_path: &Path) -> Option<PathBuf> {

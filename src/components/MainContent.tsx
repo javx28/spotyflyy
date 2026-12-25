@@ -13,7 +13,6 @@ import {
   Play,
   RotateCcw,
   Shuffle,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -24,7 +23,6 @@ import type {
   Playlist,
   ShuffleMode,
   SortBy,
-  StageViewMode,
   Track,
 } from '../types/surco';
 import { formatTime, formatTotalDuration } from '../utils/format';
@@ -35,11 +33,9 @@ interface MainContentProps {
   playlists: Playlist[];
   albums: AlbumGroup[];
   covers: Record<string, CoverPayload>;
-  currentTrack: Track | null;
   currentTrackId: number | null;
   isPlaying: boolean;
   shuffleMode: ShuffleMode;
-  activeTheme: string | null;
   searchQuery: string;
   sortBy: SortBy;
   onSortChange: (sort: SortBy) => void;
@@ -52,7 +48,6 @@ interface MainContentProps {
   onDeleteTrack: (trackId: number) => void;
   onChangeCover: (coverKey: string) => void;
   onResetCover: (coverKey: string) => void;
-  onOpenFocusMode: (initialStage?: StageViewMode) => void;
   onNavigate: (view: MainView) => void;
   onImportFolder: () => void;
 }
@@ -70,11 +65,9 @@ export function MainContent({
   playlists,
   albums,
   covers,
-  currentTrack,
   currentTrackId,
   isPlaying,
   shuffleMode,
-  activeTheme,
   searchQuery,
   sortBy,
   onSortChange,
@@ -87,7 +80,6 @@ export function MainContent({
   onDeleteTrack,
   onChangeCover,
   onResetCover,
-  onOpenFocusMode,
   onNavigate,
   onImportFolder,
 }: MainContentProps) {
@@ -149,13 +141,11 @@ export function MainContent({
         false
       );
       return {
-        eyebrow: 'COLECCIÓN PRIVADA',
         title: 'Tus me gusta',
-        metaPrefix: 'Favoritas',
+        metaPrefix: 'Lista',
         heroKind: 'favorites' as const,
         coverKey: undefined as string | undefined,
         coverUrl: undefined,
-        heroRgb: [88, 62, 184] as [number, number, number],
         items: list,
         playlistId: undefined,
       };
@@ -174,13 +164,11 @@ export function MainContent({
       const firstCover = raw[0] ? covers[raw[0].cover_key] : undefined;
       const chosen = customCover ?? firstCover;
       return {
-        eyebrow: 'PLAYLIST LOCAL',
         title: pl?.name ?? 'Playlist',
         metaPrefix: 'Playlist',
         heroKind: 'cover' as const,
         coverKey: plCoverKey,
         coverUrl: chosen?.data_url,
-        heroRgb: chosen?.dominant_color ?? ([38, 128, 92] as [number, number, number]),
         items: list,
         playlistId: pl?.id,
       };
@@ -196,13 +184,11 @@ export function MainContent({
         `album::${mainView.album.toLowerCase()}::${mainView.artist.toLowerCase()}`;
       const firstCover = covers[albumCoverKey];
       return {
-        eyebrow: 'ÁLBUM LOCAL',
         title: mainView.album,
         metaPrefix: mainView.artist,
         heroKind: 'cover' as const,
         coverKey: albumCoverKey,
         coverUrl: firstCover?.data_url,
-        heroRgb: firstCover?.dominant_color ?? ([64, 118, 148] as [number, number, number]),
         items: list,
         playlistId: undefined,
       };
@@ -210,13 +196,11 @@ export function MainContent({
 
     const list = filterAndSort(tracks, false);
     return {
-      eyebrow: 'BIBLIOTECA LOCAL',
       title: 'Tus canciones',
-      metaPrefix: 'Local',
+      metaPrefix: 'Biblioteca',
       heroKind: 'allsongs' as const,
       coverKey: undefined as string | undefined,
       coverUrl: undefined,
-      heroRgb: [22, 134, 76] as [number, number, number],
       items: list,
       playlistId: undefined,
     };
@@ -232,30 +216,23 @@ export function MainContent({
       : albums;
 
     return (
-      <main className="surco-panel surco-scroll relative flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
+      <main className="surco-main surco-scroll @container relative flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
         <div
-          className="px-5 pt-5 pb-4 xl:px-6 xl:pt-7 xl:pb-6"
-          style={{
-            background:
-              'linear-gradient(180deg, rgba(var(--accent-rgb), 0.24) 0%, transparent 100%)',
-          }}
+          className="px-6 pt-6 pb-5"
         >
-          <p className="text-[10.5px] font-bold tracking-[0.12em] text-white/75 uppercase xl:text-[11px]">
-            BIBLIOTECA LOCAL
-          </p>
-          <h1 className="font-display mt-1 text-[30px] font-black tracking-tight text-white xl:mt-1.5 xl:text-[42px]">
-            Álbumes y Discos
+          <h1 className="text-[34px] leading-tight font-bold tracking-[-0.025em] text-white">
+            Álbumes
           </h1>
           <p className="mt-1 text-[12.5px] text-[#c7c7c7] xl:text-[13px]">
-            {visibleAlbums.length} {visibleAlbums.length === 1 ? 'álbum local' : 'álbumes locales'} — pasa el cursor sobre un disco para cambiar su portada
+            {visibleAlbums.length} {visibleAlbums.length === 1 ? 'álbum' : 'álbumes'}
           </p>
         </div>
 
-        <div className="px-5 pb-6 xl:px-6 xl:pb-8">
+        <div className="px-6 pb-8">
           {visibleAlbums.length === 0 ? (
             <EmptyLibraryNotice onImportFolder={onImportFolder} />
           ) : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] gap-3.5 xl:grid-cols-[repeat(auto-fill,minmax(172px,1fr))] xl:gap-4">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] gap-x-5 gap-y-6 xl:grid-cols-[repeat(auto-fill,minmax(176px,1fr))]">
               {visibleAlbums.map((al) => {
                 const cover = covers[al.cover_key]?.data_url;
                 const albumPlaying =
@@ -269,9 +246,10 @@ export function MainContent({
                     onClick={() =>
                       onNavigate({ kind: 'AlbumDetail', album: al.name, artist: al.artist })
                     }
-                    className="surco-transition group relative cursor-pointer rounded-lg bg-[#181818]/90 p-3 hover:bg-[#262626] xl:p-3.5"
+                    className="surco-transition group relative cursor-pointer rounded-xl"
                   >
-                    <div className="relative mb-2.5 aspect-square w-full overflow-hidden rounded-md bg-[#242424] shadow-[0_8px_24px_rgba(0,0,0,0.45)] xl:mb-3">
+                    <div
+                      className="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-white/8 shadow-[0_8px_24px_rgba(0,0,0,0.45)] xl:mb-3">
                       {cover ? (
                         <img
                           src={cover}
@@ -313,7 +291,7 @@ export function MainContent({
                             ? 'translate-y-0 opacity-100'
                             : 'translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100'
                         }`}
-                        style={{ backgroundColor: 'var(--accent)' }}
+                        style={{ backgroundColor: '#ffffff' }}
                       >
                         {albumPlaying ? (
                           <Pause className="h-4.5 w-4.5 fill-black xl:h-5 xl:w-5" />
@@ -322,7 +300,7 @@ export function MainContent({
                         )}
                       </button>
                     </div>
-                    <p className="truncate text-[13.5px] font-bold text-white xl:text-[14.5px]">
+                    <p className="truncate text-[14px] font-medium text-white">
                       {al.name}
                     </p>
                     <p className="mt-0.5 truncate text-[11.5px] text-[#a7a7a7] xl:text-[12.5px]">
@@ -343,30 +321,30 @@ export function MainContent({
   const viewTrackIds = collection.items.map((t) => t.id);
   const collectionActive =
     isPlaying && currentTrackId !== null && viewTrackIds.includes(currentTrackId);
-  const [hr, hg, hb] = collection.heroRgb;
-  const previewThumbUrl =
-    (currentTrack ? covers[currentTrack.cover_key]?.data_url : undefined) ??
-    collection.coverUrl ??
-    (collection.items[0] ? covers[collection.items[0].cover_key]?.data_url : undefined);
+  const mosaic =
+    collection.heroKind === 'allsongs'
+      ? [...new Set(tracks.map((t) => covers[t.cover_key]?.data_url).filter(Boolean))].slice(0, 4)
+      : [];
 
   return (
-    <main className="surco-panel surco-scroll relative flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
-      {/* Degradado vertical continuo desde el Hero hasta detrás del botón Play y cabecera de tabla */}
-      <div
-        className="relative"
-        style={{
-          background: `linear-gradient(180deg, rgba(${hr}, ${hg}, ${hb}, 0.72) 0%, rgba(${hr}, ${hg}, ${hb}, 0.42) 52%, rgba(${hr}, ${hg}, ${hb}, 0.14) 84%, transparent 100%)`,
-        }}
-      >
-        {/* Hero de la colección (compacto en 1200x730 y amplio en 1440x900) */}
-        <div className="flex items-end gap-4 px-5 pt-5 pb-4 xl:gap-5 xl:px-6 xl:pt-6 xl:pb-5">
-          <div className="group relative h-[124px] w-[124px] shrink-0 overflow-hidden rounded-md shadow-[0_18px_42px_rgba(0,0,0,0.58)] xl:h-[156px] xl:w-[156px]">
+    <main className="surco-main surco-scroll @container relative flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
+      <div className="relative">
+        {/* Cabecera estilo Apple Music: portada, título y botones en un mismo bloque */}
+        <div className="flex items-end gap-6 px-6 pt-5 pb-6 @max-[560px]:pr-12 @max-[460px]:gap-4 @max-[460px]:pl-4 @max-[300px]:flex-col @max-[300px]:items-start">
+          <div
+            className="group relative h-[188px] w-[188px] shrink-0 overflow-hidden rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.45)] @max-[560px]:h-[128px] @max-[560px]:w-[128px] @max-[380px]:h-[92px] @max-[380px]:w-[92px]">
             {collection.heroKind === 'favorites' ? (
-              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#450af5] via-[#6e56f0] to-[#c4efd9]">
+              <div className="flex h-full w-full items-center justify-center bg-white/8">
                 <Heart className="h-12 w-12 fill-white text-white xl:h-16 xl:w-16" />
               </div>
+            ) : mosaic.length === 4 ? (
+              <div className="grid h-full w-full grid-cols-2">
+                {mosaic.map((url) => (
+                  <img key={url} src={url} alt="" className="h-full w-full object-cover" />
+                ))}
+              </div>
             ) : collection.heroKind === 'allsongs' ? (
-              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0e6b3a] via-[#159b52] to-[#1ed760]">
+              <div className="flex h-full w-full items-center justify-center bg-white/8">
                 <Music className="h-12 w-12 text-white xl:h-16 xl:w-16" strokeWidth={2.2} />
               </div>
             ) : collection.coverUrl ? (
@@ -404,119 +382,55 @@ export function MainContent({
             )}
           </div>
 
-          <div className="min-w-0 flex-1 pb-1">
-            <p className="text-[10.5px] font-bold tracking-[0.12em] text-white/85 uppercase xl:text-[11px]">
-              {collection.eyebrow}
-            </p>
-            <h1 className="font-display mt-1 truncate text-[30px] leading-[1.06] font-black tracking-tight text-white xl:mt-1.5 xl:text-[46px]">
+          <div className="max-w-full min-w-0 flex-1 pb-1">
+            <h1 className="line-clamp-2 text-[34px] leading-[1.08] font-bold tracking-[-0.025em] text-white @max-[560px]:text-[24px]">
               {collection.title}
             </h1>
-            <p className="mt-1.5 text-[12.5px] font-medium text-white/80 xl:mt-2.5 xl:text-[13.5px]">
-              {collection.metaPrefix} • {collection.items.length}{' '}
+            <p className="mt-1.5 text-[13px] text-white/75">
+              {collection.metaPrefix}, {collection.items.length}{' '}
               {collection.items.length === 1 ? 'canción' : 'canciones'},{' '}
               {formatTotalDuration(totalSecs)}
             </p>
+            <div className="mt-5 flex flex-wrap gap-2.5 @max-[560px]:mt-3">
+              <button
+                type="button"
+                disabled={collection.items.length === 0}
+                onClick={() => {
+                  if (collectionActive) {
+                    onTogglePlayPause();
+                  } else {
+                    onPlayQueue(viewTrackIds, viewTrackIds[0]);
+                  }
+                }}
+                className="surco-pill bg-white text-black hover:bg-white/88"
+              >
+                {collectionActive ? (
+                  <Pause className="h-4 w-4 fill-current" />
+                ) : (
+                  <Play className="h-4 w-4 fill-current" />
+                )}
+                <span>{collectionActive ? 'Pausar' : 'Reproducir'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={collection.items.length === 0}
+                onClick={() => {
+                  if (shuffleMode === 'Off') onCycleShuffleMode();
+                  onPlayQueue(
+                    viewTrackIds,
+                    viewTrackIds[Math.floor(Math.random() * viewTrackIds.length)]
+                  );
+                }}
+                className="surco-pill bg-white/12 text-white hover:bg-white/20"
+              >
+                <Shuffle className="h-4 w-4" strokeWidth={2.2} />
+                <span className="@max-[460px]:sr-only">Aleatorio</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Barra de acción sobre el mismo degradado: Botón Play + Aleatorio 3 estados + Ordenar */}
-        <div className="flex items-center justify-between px-5 pt-1 pb-3 xl:px-6 xl:pt-2 xl:pb-4">
-          <div className="flex items-center gap-3.5 xl:gap-4">
-            <button
-              type="button"
-              disabled={collection.items.length === 0}
-              onClick={() => {
-                if (collectionActive) {
-                  onTogglePlayPause();
-                } else if (viewTrackIds.length > 0) {
-                  onPlayQueue(viewTrackIds, viewTrackIds[0]);
-                }
-              }}
-              aria-label={collectionActive ? 'Pausar colección' : 'Reproducir colección'}
-              className="surco-play-scale flex h-12 w-12 cursor-pointer items-center justify-center rounded-full text-black shadow-[0_8px_22px_rgba(0,0,0,0.45)] disabled:cursor-default disabled:opacity-40 xl:h-14 xl:w-14"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              {collectionActive ? (
-                <Pause className="h-5 w-5 fill-black xl:h-6 xl:w-6" />
-              ) : (
-                <Play className="ml-0.5 h-5 w-5 fill-black xl:h-6 xl:w-6" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (currentTrackId === null && viewTrackIds.length > 0) {
-                  onPlayQueue(viewTrackIds, viewTrackIds[0]);
-                }
-                onOpenFocusMode(currentTrack?.video_path ? 'Video' : 'Cover');
-              }}
-              title="Ver la música que escuchas en vista inmersiva"
-              aria-label="Abrir vista inmersiva de la pista actual"
-              className="relative h-[44px] w-[34px] shrink-0 cursor-pointer overflow-hidden rounded-[7px] border-2 border-white/45 bg-[#1b1f26] shadow-md transition-all duration-180 hover:scale-105 hover:border-white/85 xl:h-[48px] xl:w-[38px]"
-            >
-              {previewThumbUrl ? (
-                <img
-                  src={previewThumbUrl}
-                  alt={currentTrack?.title ?? collection.title}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center">
-                  <Music className="h-4 w-4 text-white/45" />
-                </div>
-              )}
-              <span className="absolute inset-0 flex items-center justify-center bg-black/30">
-                <Play className="ml-0.5 h-3.5 w-3.5 fill-white text-white drop-shadow" />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onCycleShuffleMode}
-              title={
-                shuffleMode === 'Off'
-                  ? 'Activar modo aleatorio'
-                  : shuffleMode === 'Random'
-                    ? 'Aleatorio libre (clic para Aleatorio temático)'
-                    : `Aleatorio temático activo${activeTheme ? `: ${activeTheme}` : ''} (clic para desactivar)`
-              }
-              className="surco-transition relative flex cursor-pointer items-center gap-1.5 rounded-full p-2 text-[12px] font-semibold hover:bg-white/[0.08]"
-              style={{
-                color: shuffleMode === 'Off' ? '#b3b3b3' : 'var(--accent)',
-                backgroundColor:
-                  shuffleMode === 'Thematic'
-                    ? 'rgba(var(--accent-rgb), 0.14)'
-                    : undefined,
-                paddingLeft: shuffleMode === 'Thematic' ? '10px' : undefined,
-                paddingRight: shuffleMode === 'Thematic' ? '12px' : undefined,
-              }}
-            >
-              {shuffleMode === 'Thematic' ? (
-                <Sparkles className="h-5 w-5" strokeWidth={2} />
-              ) : (
-                <Shuffle className="h-5 w-5" strokeWidth={2} />
-              )}
-              {shuffleMode === 'Random' && (
-                <span
-                  className="absolute bottom-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full"
-                  style={{ backgroundColor: 'var(--accent)' }}
-                />
-              )}
-              {shuffleMode === 'Thematic' && <span>Temático</span>}
-            </button>
-
-            <button
-              type="button"
-              onClick={onImportFolder}
-              title="Importar carpeta local"
-              aria-label="Importar carpeta local"
-              className="surco-transition flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#b3b3b3] hover:scale-105 hover:bg-white/[0.08] hover:text-white"
-            >
-              <CirclePlus className="h-6 w-6" strokeWidth={1.7} />
-            </button>
-          </div>
-
+        <div className="absolute top-3 right-4 z-10">
           {/* Botón plano transparente de ordenación */}
           <div className="relative" ref={sortRef}>
             <button
@@ -524,12 +438,12 @@ export function MainContent({
               onClick={() => setSortOpen((v) => !v)}
               className="surco-transition flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[12.5px] font-medium text-[#d4d4d4] hover:text-white xl:text-[13px]"
             >
-              <span>{SORT_LABELS[sortBy]}</span>
+              <span className="@max-[560px]:sr-only">{SORT_LABELS[sortBy]}</span>
               <ListFilter className="h-4 w-4" strokeWidth={2} />
             </button>
 
             {sortOpen && (
-              <div className="animate-pop-in absolute top-9 right-0 z-30 w-44 rounded-lg bg-[#242424] p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08]">
+              <div className="animate-pop-in absolute top-9 right-0 z-30 w-44 surco-pop rounded-lg p-1.5">
                 <p className="px-2.5 py-1 text-[10.5px] font-bold tracking-wider text-[#8e8e8e] uppercase">
                   Ordenar por
                 </p>
@@ -562,10 +476,10 @@ export function MainContent({
         </div>
 
         {/* Cabecera de la tabla sin # innecesario */}
-        <div className="mx-5 grid grid-cols-[34px_minmax(150px,1.7fr)_minmax(96px,1fr)_124px] items-center gap-2.5 border-b border-white/[0.09] px-2.5 pb-2 text-[11.5px] font-medium text-[#b3b3b3] xl:mx-6 xl:grid-cols-[40px_minmax(180px,1.7fr)_minmax(120px,1fr)_136px] xl:gap-3 xl:px-3 xl:text-[12px]">
+        <div className="mx-6 grid grid-cols-[34px_minmax(150px,1.7fr)_minmax(96px,1fr)_124px] items-center gap-3 border-b border-white/8 px-2 pb-2 text-[12px] text-white/65 @max-[460px]:mx-4 @max-[460px]:grid-cols-[24px_minmax(0,1fr)_66px] @max-[300px]:hidden">
           <span aria-hidden="true" />
           <span>Título</span>
-          <span>Álbum</span>
+          <span className="@max-[460px]:hidden">Álbum</span>
           <span className="flex justify-end pr-2">
             <Clock className="h-4 w-4" strokeWidth={1.9} />
           </span>
@@ -573,7 +487,7 @@ export function MainContent({
       </div>
 
       {/* Filas de canciones */}
-      <div className="flex-1 px-5 pt-2 pb-5 xl:px-6 xl:pb-6">
+      <div className="flex-1 px-6 pt-1.5 pb-6 @max-[460px]:px-4">
         {collection.items.length === 0 ? (
           <EmptyLibraryNotice onImportFolder={onImportFolder} />
         ) : (
@@ -587,9 +501,10 @@ export function MainContent({
                 <div
                   key={track.id}
                   onDoubleClick={() => onPlayQueue(viewTrackIds, track.id)}
-                  className="surco-transition group grid h-[50px] grid-cols-[34px_minmax(150px,1.7fr)_minmax(96px,1fr)_124px] items-center gap-2.5 rounded-md px-2.5 hover:bg-white/[0.09] xl:h-[54px] xl:grid-cols-[40px_minmax(180px,1.7fr)_minmax(120px,1fr)_136px] xl:gap-3 xl:px-3"
+                  className="surco-transition row-in group grid h-[56px] cursor-default grid-cols-[34px_minmax(150px,1.7fr)_minmax(96px,1fr)_124px] items-center gap-3 rounded-lg px-2 hover:bg-white/[0.07] @max-[460px]:grid-cols-[24px_minmax(0,1fr)_66px] @max-[300px]:grid-cols-[18px_minmax(0,1fr)] @max-[300px]:gap-2"
                   style={{
-                    backgroundColor: isCurrent ? 'rgba(255, 255, 255, 0.06)' : undefined,
+                    backgroundColor: isCurrent ? 'rgba(255, 255, 255, 0.09)' : undefined,
+                    animationDelay: `${Math.min(idx, 14) * 22}ms`,
                   }}
                 >
                   {/* Columna # */}
@@ -636,17 +551,17 @@ export function MainContent({
                       <img
                         src={cover}
                         alt={track.album}
-                        className="h-9 w-9 shrink-0 rounded object-cover shadow-sm xl:h-10 xl:w-10"
+                        className="h-10 w-10 shrink-0 rounded-md object-cover"
                       />
                     ) : (
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-[#282828] xl:h-10 xl:w-10">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white/8">
                         <Music className="h-4 w-4 text-[#999]" />
                       </div>
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <p
-                          className="truncate text-[13.5px] font-semibold leading-snug xl:text-[14px]"
+                          className="truncate text-[14px] font-medium leading-snug"
                           style={{ color: isCurrent ? 'var(--accent)' : '#ffffff' }}
                         >
                           {track.title}
@@ -673,18 +588,18 @@ export function MainContent({
                         artist: track.artist,
                       })
                     }
-                    className="truncate text-left text-[12.5px] text-[#a7a7a7] transition-colors hover:text-white hover:underline xl:text-[13px]"
+                    className="truncate text-left text-[12.5px] text-[#a7a7a7] transition-colors @max-[460px]:hidden hover:text-white hover:underline xl:text-[13px]"
                   >
                     {track.album}
                   </button>
 
                   {/* Acciones (+, corazón) solo en hover salvo favorito activo + duración */}
-                  <div className="flex items-center justify-end gap-1 pr-1 xl:gap-1.5">
+                  <div className="flex items-center justify-end gap-1 pr-1 @max-[300px]:hidden xl:gap-1.5">
                     <button
                       type="button"
                       title="Añadir a playlist"
                       onClick={() => onOpenAddToPlaylist(track.id)}
-                      className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b3b3b3] opacity-0 group-hover:opacity-100 hover:scale-110 hover:text-white"
+                      className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b3b3b3] opacity-0 @max-[460px]:hidden group-hover:opacity-100 hover:scale-110 hover:text-white"
                     >
                       <CirclePlus className="h-4 w-4" strokeWidth={2} />
                     </button>
@@ -703,8 +618,8 @@ export function MainContent({
                         className="h-4 w-4"
                         strokeWidth={2}
                         style={{
-                          color: track.favorite ? 'var(--accent)' : undefined,
-                          fill: track.favorite ? 'var(--accent)' : 'none',
+                          color: track.favorite ? 'rgba(255, 255, 255, 0.75)' : undefined,
+                          fill: track.favorite ? 'currentColor' : 'none',
                         }}
                       />
                     </button>
@@ -716,7 +631,7 @@ export function MainContent({
                         onClick={() =>
                           onRemoveFromPlaylist(collection.playlistId!, track.id)
                         }
-                        className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b3b3b3] opacity-0 group-hover:opacity-100 hover:text-white"
+                        className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b3b3b3] opacity-0 @max-[460px]:hidden group-hover:opacity-100 hover:text-white"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -725,7 +640,7 @@ export function MainContent({
                         type="button"
                         title="Quitar de la biblioteca"
                         onClick={() => onDeleteTrack(track.id)}
-                        className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b3b3b3] opacity-0 group-hover:opacity-100 hover:text-white"
+                        className="surco-transition flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b3b3b3] opacity-0 @max-[460px]:hidden group-hover:opacity-100 hover:text-white"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

@@ -10,9 +10,7 @@ import {
   ImagePlus,
   Loader2,
   MoreHorizontal,
-  Music,
   Pause,
-  Pencil,
   Pin,
   PinOff,
   Play,
@@ -24,27 +22,22 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Ref } from 'react';
+import type { ReactNode } from 'react';
 import type {
   AppearanceConfig,
   CoverPayload,
   RightTab,
   ShuffleMode,
-  StageViewMode,
   Track,
-  VinylConfig,
 } from '../types/surco';
 import { formatTime } from '../utils/format';
-import { findActiveLyricIndex, formatAudioSpecs, parseLyrics } from '../utils/lyrics';
-import { VinylTurntable, type VinylTurntableHandle } from './VinylTurntable';
+import { SoftCover } from './SoftCover';
+import { formatAudioSpecs } from '../utils/lyrics';
 
 interface CompactPlayerProps {
   track: Track | null;
   cover?: CoverPayload;
-  videoUrl: string | null;
-  stageMode: StageViewMode;
-  onStageModeChange: (mode: StageViewMode) => void;
-  vinyl: VinylConfig;
+  stage: ReactNode;
   appearance: AppearanceConfig;
   isPlaying: boolean;
   positionSecs: number;
@@ -54,7 +47,6 @@ interface CompactPlayerProps {
   shuffleMode: ShuffleMode;
   alwaysOnTop: boolean;
   exportingVideo: boolean;
-  turntableRef: Ref<VinylTurntableHandle>;
   onExitCompact: (targetTab?: RightTab) => void;
   onToggleAlwaysOnTop: () => void;
   onTogglePlayPause: () => void;
@@ -64,8 +56,7 @@ interface CompactPlayerProps {
   onCycleShuffleMode: () => void;
   onToggleFavorite: (trackId: number) => void;
   onPickTrackCover: (trackId: number) => void;
-  onPickTrackLyrics: (trackId: number) => void;
-  onUpdateTrackLyrics: (trackId: number, lyrics: string | null) => void;
+  onEditLyrics: (trackId: number) => void;
   onPickTrackVideo: (trackId: number) => void;
   onClearTrackVideo: (trackId: number) => void;
   onExportTrackVideo: () => void;
@@ -74,10 +65,7 @@ interface CompactPlayerProps {
 export function CompactPlayer({
   track,
   cover,
-  videoUrl,
-  stageMode,
-  onStageModeChange,
-  vinyl,
+  stage,
   appearance,
   isPlaying,
   positionSecs,
@@ -87,7 +75,6 @@ export function CompactPlayer({
   shuffleMode,
   alwaysOnTop,
   exportingVideo,
-  turntableRef,
   onExitCompact,
   onToggleAlwaysOnTop,
   onTogglePlayPause,
@@ -97,21 +84,16 @@ export function CompactPlayer({
   onCycleShuffleMode,
   onToggleFavorite,
   onPickTrackCover,
-  onPickTrackLyrics,
-  onUpdateTrackLyrics,
+  onEditLyrics,
   onPickTrackVideo,
   onClearTrackVideo,
   onExportTrackVideo,
 }: CompactPlayerProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [editingLyrics, setEditingLyrics] = useState(false);
-  const [lyricsDraft, setLyricsDraft] = useState('');
   const [dragging, setDragging] = useState(false);
 
   const menuRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const activeLyricRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -124,54 +106,12 @@ export function CompactPlayer({
     return () => window.removeEventListener('mousedown', onDown);
   }, [menuOpen]);
 
-  // Sincronización de video si está activo
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v || !videoUrl) return;
-    if (isPlaying) {
-      v.play().catch(() => {});
-    } else {
-      v.pause();
-    }
-  }, [isPlaying, videoUrl, stageMode]);
-
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v || !videoUrl || !Number.isFinite(v.duration) || v.duration <= 0) return;
-    const expected = positionSecs % v.duration;
-    if (Math.abs(v.currentTime - expected) > 1.2) {
-      v.currentTime = expected;
-    }
-  }, [positionSecs, videoUrl]);
-
-  const parsedLyrics = useMemo(() => parseLyrics(track?.lyrics), [track?.lyrics]);
-  const activeLyricIdx = useMemo(
-    () =>
-      parsedLyrics.synced
-        ? findActiveLyricIndex(parsedLyrics.lines, positionSecs)
-        : -1,
-    [parsedLyrics, positionSecs]
-  );
-
-  useEffect(() => {
-    if (stageMode === 'Lyrics' && activeLyricRef.current) {
-      activeLyricRef.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
-    }
-  }, [activeLyricIdx, stageMode]);
-
-  const dom = cover?.dominant_color ?? ([46, 82, 114] as [number, number, number]);
   const specs = useMemo(() => formatAudioSpecs(track), [track]);
   const maxDur = Math.max(durationSecs, track?.duration_secs ?? 0, 1);
   const ratio = Math.max(0, Math.min(1, positionSecs / maxDur));
   const bgOpacity = appearance.window_transparency
-    ? Math.max(0.32, appearance.panel_opacity * 0.78)
+    ? 0.6 + appearance.panel_opacity * 0.3
     : Math.max(0.65, appearance.panel_opacity);
-
-  const effectiveStage: StageViewMode =
-    stageMode === 'Video' && !videoUrl ? 'Cover' : stageMode;
 
   const computeRatio = (clientX: number) => {
     const el = progressRef.current;
@@ -184,33 +124,16 @@ export function CompactPlayer({
     <div
       className="relative flex h-screen w-screen flex-col justify-between overflow-hidden px-5 pt-3 pb-4 text-white"
       style={{
-        backgroundColor: `rgba(14, 18, 24, ${bgOpacity.toFixed(3)})`,
+        backgroundColor: `rgba(16, 16, 18, ${bgOpacity.toFixed(3)})`,
       }}
     >
       {/* Fondo atmosférico muy difuminado tomado de la carátula individual de la canción */}
-      {cover?.data_url && (
-        <img
-          src={cover.data_url}
-          alt=""
-          aria-hidden
-          className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover blur-[44px] saturate-150"
-          style={{ opacity: appearance.window_transparency ? 0.38 : 0.62 }}
-        />
-      )}
+      <SoftCover url={cover?.data_url} opacity={appearance.window_transparency ? 0.35 : 0.6} />
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0"
         style={{
-          background: `radial-gradient(circle at 60% 28%, rgba(${dom[0]}, ${dom[1]}, ${dom[2]}, 0.34) 0%, rgba(10, 13, 18, 0.72) 72%, rgba(8, 10, 14, 0.88) 100%)`,
-        }}
-      />
-      {/* Reflejo diagonal sutil de cristal estilo reproductor audiófilo */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            'linear-gradient(108deg, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0.03) 50%, transparent 50.4%)',
+          background: 'linear-gradient(180deg, rgba(12, 12, 14, 0.35), rgba(12, 12, 14, 0.68))',
         }}
       />
 
@@ -245,7 +168,7 @@ export function CompactPlayer({
           </button>
 
           {menuOpen && (
-            <div className="animate-pop-in absolute top-10 right-0 z-40 w-56 rounded-xl bg-[#1f2228]/95 p-1.5 shadow-[0_20px_44px_rgba(0,0,0,0.72)] ring-1 ring-white/15 backdrop-blur-md">
+            <div className="animate-pop-in absolute top-10 right-0 z-40 w-56 surco-pop rounded-xl p-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -280,26 +203,12 @@ export function CompactPlayer({
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
-                      onPickTrackLyrics(track.id);
+                      onEditLyrics(track.id);
                     }}
                     className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10"
                   >
                     <FileText className="h-4 w-4 text-[#b8bcc4]" />
-                    <span>Cargar letra (.lrc / .txt)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setLyricsDraft(track.lyrics ?? '');
-                      setEditingLyrics(true);
-                      onStageModeChange('Lyrics');
-                    }}
-                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10"
-                  >
-                    <Pencil className="h-4 w-4 text-[#b8bcc4]" />
-                    <span>Editar / pegar letra</span>
+                    <span>Letra…</span>
                   </button>
 
                   {track.video_path ? (
@@ -370,212 +279,8 @@ export function CompactPlayer({
         </div>
       </header>
 
-      {/* Selector discreto Portada | Disco | Letra (+ Video si hay) */}
-      <div className="relative z-10 flex justify-center py-1">
-        <div className="inline-flex items-center gap-1 rounded-full bg-black/30 p-1 ring-1 ring-white/12 backdrop-blur-md">
-          {(
-            [
-              ['Cover', 'Portada'],
-              ['Vinyl', 'Disco'],
-              ['Lyrics', 'Letra'],
-              ...(videoUrl ? ([['Video', 'Video']] as const) : []),
-            ] as Array<[StageViewMode, string]>
-          ).map(([modeKey, label]) => {
-            const active = effectiveStage === modeKey;
-            return (
-              <button
-                key={modeKey}
-                type="button"
-                onClick={() => {
-                  setEditingLyrics(false);
-                  onStageModeChange(modeKey);
-                }}
-                className="surco-transition cursor-pointer rounded-full px-3 py-1 text-[11.5px] font-semibold"
-                style={{
-                  backgroundColor: active ? 'rgba(255,255,255,0.92)' : 'transparent',
-                  color: active ? '#0b0d10' : 'rgba(255,255,255,0.75)',
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Escenario cuadrado protagonista (~306x306) */}
-      <div className="relative z-10 flex flex-1 items-center justify-center py-2">
-        <div className="relative aspect-square w-full max-w-[310px]">
-          {effectiveStage === 'Cover' && (
-            <div className="group relative h-full w-full overflow-hidden rounded-2xl bg-[#181a1f] shadow-[0_24px_54px_rgba(0,0,0,0.62)] ring-1 ring-white/10">
-              {cover?.data_url ? (
-                <img
-                  src={cover.data_url}
-                  alt={track?.title ?? 'Portada'}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center">
-                  <Music className="h-16 w-16 text-white/40" />
-                </div>
-              )}
-              {/* Brillo diagonal cristalino sutil sobre la carátula */}
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-0"
-                style={{
-                  background:
-                    'linear-gradient(110deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.03) 48%, transparent 48.6%)',
-                }}
-              />
-              {track && (
-                <button
-                  type="button"
-                  onClick={() => onPickTrackCover(track.id)}
-                  title="Cambiar portada de esta canción"
-                  className="surco-transition absolute right-2.5 bottom-2.5 flex cursor-pointer items-center gap-1.5 rounded-full bg-black/70 px-3 py-1.5 text-[11px] font-semibold text-white opacity-0 backdrop-blur-sm group-hover:opacity-100 hover:bg-black/90"
-                >
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  <span>Cambiar portada</span>
-                </button>
-              )}
-            </div>
-          )}
-
-          {effectiveStage === 'Vinyl' && (
-            <div className="flex h-full w-full items-center justify-center rounded-2xl bg-black/25 p-2 shadow-[0_24px_54px_rgba(0,0,0,0.5)] ring-1 ring-white/10 backdrop-blur-sm">
-              <VinylTurntable
-                maxSize={292}
-                turntableRef={turntableRef}
-                config={vinyl}
-                coverUrl={cover?.data_url}
-                dominantColor={dom}
-                accentColor={appearance.accent_color}
-                trackTitle={track?.title ?? 'Sin pista'}
-                trackArtist={track?.artist ?? 'Tu biblioteca'}
-                isPlaying={isPlaying}
-                progress={ratio}
-                onTogglePlayPause={onTogglePlayPause}
-              />
-            </div>
-          )}
-
-          {effectiveStage === 'Video' && videoUrl && (
-            <div
-              onClick={onTogglePlayPause}
-              className="h-full w-full cursor-pointer overflow-hidden rounded-2xl bg-black shadow-[0_24px_54px_rgba(0,0,0,0.62)] ring-1 ring-white/12"
-            >
-              <video
-                ref={videoRef}
-                src={videoUrl}
-                muted
-                loop
-                playsInline
-                className="h-full w-full object-cover"
-              />
-            </div>
-          )}
-
-          {effectiveStage === 'Lyrics' && (
-            <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl bg-black/38 p-4 shadow-[0_24px_54px_rgba(0,0,0,0.5)] ring-1 ring-white/12 backdrop-blur-md">
-              {editingLyrics && track ? (
-                <div className="flex h-full flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold tracking-wider text-white/70 uppercase">
-                      Editar letra (soporta [mm:ss.xx])
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setEditingLyrics(false)}
-                      className="cursor-pointer text-[11px] text-white/70 hover:text-white"
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                  <textarea
-                    value={lyricsDraft}
-                    onChange={(e) => setLyricsDraft(e.target.value)}
-                    placeholder="[00:12.00] Escribe o pega la letra aquí..."
-                    className="surco-scroll min-h-0 flex-1 resize-none rounded-lg bg-black/45 p-2.5 text-[12.5px] leading-relaxed text-white placeholder-white/40 outline-none ring-1 ring-white/15 focus:ring-white/40"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onUpdateTrackLyrics(track.id, lyricsDraft);
-                      setEditingLyrics(false);
-                    }}
-                    className="cursor-pointer rounded-full py-1.5 text-[12px] font-bold text-black"
-                    style={{ backgroundColor: 'var(--accent)' }}
-                  >
-                    Guardar letra
-                  </button>
-                </div>
-              ) : parsedLyrics.lines.length > 0 ? (
-                <div className="surco-scroll flex-1 space-y-2.5 overflow-y-auto pr-1 text-center">
-                  {parsedLyrics.lines.map((line, idx) => {
-                    const isActive = parsedLyrics.synced && idx === activeLyricIdx;
-                    const isPast =
-                      parsedLyrics.synced && activeLyricIdx >= 0 && idx < activeLyricIdx;
-                    return (
-                      <button
-                        key={`${idx}-${line.text.slice(0, 10)}`}
-                        ref={isActive ? activeLyricRef : undefined}
-                        type="button"
-                        onClick={() => {
-                          if (line.timeSecs !== null) onSeek(line.timeSecs);
-                        }}
-                        className={`block w-full rounded-lg px-2 py-1 text-center transition-all duration-200 ${
-                          line.timeSecs !== null ? 'cursor-pointer hover:bg-white/10' : 'cursor-default'
-                        }`}
-                        style={{
-                          fontSize: isActive ? '16px' : '13.5px',
-                          fontWeight: isActive ? 800 : 500,
-                          color: isActive
-                            ? '#ffffff'
-                            : isPast
-                              ? 'rgba(255,255,255,0.42)'
-                              : 'rgba(255,255,255,0.68)',
-                          transform: isActive ? 'scale(1.03)' : 'scale(1)',
-                        }}
-                      >
-                        {line.text}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="flex h-full flex-col items-center justify-center text-center">
-                  <FileText className="mb-2.5 h-9 w-9 text-white/45" strokeWidth={1.6} />
-                  <p className="text-[13.5px] font-bold text-white">Sin letra cargada</p>
-                  <p className="mt-1 max-w-[210px] text-[11.5px] text-white/65">
-                    Carga un archivo `.lrc` sincronizado o escribe la letra para esta canción.
-                  </p>
-                  {track && (
-                    <div className="mt-3.5 flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onPickTrackLyrics(track.id)}
-                        className="cursor-pointer rounded-full bg-white px-3 py-1.5 text-[11.5px] font-bold text-black hover:scale-105"
-                      >
-                        Cargar .lrc
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLyricsDraft('');
-                          setEditingLyrics(true);
-                        }}
-                        className="cursor-pointer rounded-full bg-white/15 px-3 py-1.5 text-[11.5px] font-semibold text-white hover:bg-white/25"
-                      >
-                        Escribir
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+      <div className="relative z-10 mx-auto flex w-full max-w-[310px] flex-1 items-center justify-center py-1">
+        {stage}
       </div>
 
       {/* Línea técnica audiófila + badge HQ / Hi-Res */}
@@ -587,8 +292,7 @@ export function CompactPlayer({
         )}
         {specs.badge && (
           <span
-            className="rounded px-1.5 py-0.5 text-[9.5px] font-extrabold tracking-wide text-black"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="rounded px-1.5 py-0.5 text-[9.5px] font-bold text-white/85 ring-1 ring-white/35"
           >
             {specs.badge}
           </span>
@@ -702,13 +406,13 @@ export function CompactPlayer({
               className="relative h-full rounded-full"
               style={{
                 width: `${(ratio * 100).toFixed(2)}%`,
-                backgroundColor: 'var(--accent)',
+                backgroundColor: '#ffffff',
               }}
             >
               <span
                 className="absolute top-1/2 -right-1.5 h-3 w-3 -translate-y-1/2 rounded-full shadow-[0_1px_5px_rgba(0,0,0,0.6)] transition-transform duration-150"
                 style={{
-                  backgroundColor: 'var(--accent)',
+                  backgroundColor: '#ffffff',
                   transform: dragging ? 'scale(1.25)' : 'scale(1)',
                 }}
               />

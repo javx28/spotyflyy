@@ -51,6 +51,29 @@ export function shiftRgb(
   return [clamp(r), clamp(g), clamp(b)];
 }
 
+/// Luminancia relativa WCAG, de 0 (negro) a 1 (blanco).
+function luminance(rgb: [number, number, number]): number {
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/// Tinta negra o blanca, la que mejor se lea sobre ese color.
+export function inkFor(rgb: [number, number, number]): string {
+  return luminance(rgb) > 0.18 ? '#0b0d10' : '#ffffff';
+}
+
+/// Aclara un color hasta que se lea como texto sobre un fondo oscuro.
+export function lightenRgb(rgb: [number, number, number]): [number, number, number] {
+  let out = rgb;
+  while (luminance(out) < 0.42) {
+    out = out.map((v) => v + (255 - v) * 0.12 + 1) as [number, number, number];
+  }
+  return out;
+}
+
 export function appearancesEqual(a: AppearanceConfig, b: AppearanceConfig): boolean {
   return (
     a.mode === b.mode &&

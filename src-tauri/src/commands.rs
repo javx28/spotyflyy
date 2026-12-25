@@ -522,7 +522,7 @@ pub fn update_appearance_config(
 /// Restaura la apariencia predeterminada estilo Spotify Desktop oscuro.
 #[tauri::command]
 pub fn reset_appearance_config(state: State<'_, AppState>) -> AppearanceConfig {
-    let def = AppearanceConfig::default();
+    let def = crate::presets::initial_appearance();
     let mut core = state
         .core
         .lock()

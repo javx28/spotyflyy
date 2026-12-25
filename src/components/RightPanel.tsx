@@ -11,7 +11,6 @@ import {
   ImagePlus,
   Loader2,
   MoreHorizontal,
-  Music,
   PanelRightClose,
   RotateCcw,
   SlidersHorizontal,
@@ -20,23 +19,21 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Ref } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type {
   AppearanceConfig,
   CoverPayload,
   MainView,
   RightTab,
   ShuffleMode,
-  StageViewMode,
   Track,
   VinylConfig,
   VinylMaterial,
   VisualPreset,
 } from '../types/surco';
 import { appearancesEqual, hexToRgb, rgbToHex } from '../utils/format';
-import { findActiveLyricIndex, parseLyrics } from '../utils/lyrics';
-import { VinylTurntable, type VinylTurntableHandle } from './VinylTurntable';
+import { VinylTurntable } from './VinylTurntable';
 
 interface RightPanelProps {
   activeTab: RightTab;
@@ -44,12 +41,10 @@ interface RightPanelProps {
   onClose: () => void;
   currentTrack: Track | null;
   nextTrack: Track | null;
-  videoUrl: string | null;
-  stageViewMode: StageViewMode;
-  onStageViewModeChange: (m: StageViewMode) => void;
+  /// La canción en el estilo elegido; vacío mientras la tapa la vista inmersiva.
+  stage: ReactNode;
   covers: Record<string, CoverPayload>;
   isPlaying: boolean;
-  positionSecs: number;
   progress: number;
   shuffleMode: ShuffleMode;
   activeTheme: string | null;
@@ -58,15 +53,13 @@ interface RightPanelProps {
   builtinPresets: VisualPreset[];
   customPresets: VisualPreset[];
   exportingVideo: boolean;
-  turntableRef: Ref<VinylTurntableHandle>;
   onTogglePlayPause: () => void;
-  onSeek: (secs: number) => void;
   onToggleFavorite: (trackId: number) => void;
   onOpenAddToPlaylist: (trackId: number) => void;
   onPlayTrack: (trackId: number) => void;
   onNavigate: (view: MainView) => void;
   onPickTrackCover: (trackId: number) => void;
-  onPickTrackLyrics: (trackId: number) => void;
+  onEditLyrics: (trackId: number) => void;
   onPickTrackVideo: (trackId: number) => void;
   onClearTrackVideo: (trackId: number) => void;
   onUpdateTrackTheme: (trackId: number, genre: string, mood: string) => void;
@@ -91,12 +84,9 @@ export function RightPanel({
   onClose,
   currentTrack,
   nextTrack,
-  videoUrl,
-  stageViewMode,
-  onStageViewModeChange,
+  stage,
   covers,
   isPlaying,
-  positionSecs,
   progress,
   shuffleMode,
   activeTheme,
@@ -105,15 +95,13 @@ export function RightPanel({
   builtinPresets,
   customPresets,
   exportingVideo,
-  turntableRef,
   onTogglePlayPause,
-  onSeek,
   onToggleFavorite,
   onOpenAddToPlaylist,
   onPlayTrack,
   onNavigate,
   onPickTrackCover,
-  onPickTrackLyrics,
+  onEditLyrics,
   onPickTrackVideo,
   onClearTrackVideo,
   onUpdateTrackTheme,
@@ -130,7 +118,6 @@ export function RightPanel({
   const [themeGenre, setThemeGenre] = useState('');
   const [themeMood, setThemeMood] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -145,41 +132,8 @@ export function RightPanel({
   }, [menuOpen]);
 
   const coverInfo = currentTrack ? covers[currentTrack.cover_key] : undefined;
-  const domColor = coverInfo?.dominant_color ?? ([64, 118, 152] as [number, number, number]);
-  const parsedLyrics = useMemo(() => parseLyrics(currentTrack?.lyrics), [currentTrack?.lyrics]);
-  const activeLyricIdx = useMemo(
-    () =>
-      parsedLyrics.synced
-        ? findActiveLyricIndex(parsedLyrics.lines, positionSecs)
-        : -1,
-    [parsedLyrics, positionSecs]
-  );
-
-  // Sincronizar el elemento <video> Canvas con el reloj de audio real.
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v || !videoUrl) return;
-    if (isPlaying) {
-      v.play().catch(() => {});
-    } else {
-      v.pause();
-    }
-  }, [isPlaying, videoUrl, stageViewMode, activeTab]);
-
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v || !videoUrl || !Number.isFinite(v.duration) || v.duration <= 0) return;
-    const expected = positionSecs % v.duration;
-    if (Math.abs(v.currentTime - expected) > 1.2) {
-      v.currentTime = expected;
-    }
-  }, [positionSecs, videoUrl]);
-
-  const effectiveStage: StageViewMode =
-    stageViewMode === 'Video' && !videoUrl ? 'Vinyl' : stageViewMode;
-
   return (
-    <aside className="surco-panel flex h-full w-[276px] shrink-0 flex-col overflow-hidden xl:w-[308px]">
+    <aside className="surco-panel flex h-full w-[276px] flex-col overflow-hidden xl:w-[308px]">
       {/* Encabezado limpio estilo Spotify Desktop */}
       <div className="relative flex items-center justify-between gap-2 px-3.5 pt-3 pb-2 xl:px-4 xl:pt-3.5 xl:pb-2.5">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -225,7 +179,7 @@ export function RightPanel({
           </button>
 
           {menuOpen && (
-            <div className="animate-pop-in absolute top-8 right-0 z-40 w-56 rounded-xl bg-[#22242a] p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.72)] ring-1 ring-white/12 backdrop-blur-md">
+            <div className="animate-pop-in absolute top-8 right-0 z-40 w-56 surco-pop rounded-xl p-1.5">
               {currentTrack && (
                 <>
                   <button
@@ -244,12 +198,12 @@ export function RightPanel({
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
-                      onPickTrackLyrics(currentTrack.id);
+                      onEditLyrics(currentTrack.id);
                     }}
                     className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10"
                   >
                     <FileText className="h-4 w-4 text-[#b3b3b3]" />
-                    <span>Cargar letra (.lrc / .txt)</span>
+                    <span>Letra…</span>
                   </button>
 
                   {currentTrack.video_path ? (
@@ -341,122 +295,8 @@ export function RightPanel({
       <div className="surco-scroll flex-1 overflow-y-auto px-3.5 pb-4 xl:px-4">
         {activeTab === 'NowPlaying' && (
           <div className="space-y-3.5">
-            {/* Escenario protagonista limpio (Portada | Disco | Letra | Video) */}
             <div className="relative flex flex-col items-center">
-              <div className="mb-2.5 inline-flex items-center gap-0.5 rounded-full bg-white/[0.06] p-0.5">
-                {(
-                  [
-                    ['Cover', 'Portada'],
-                    ['Vinyl', 'Disco'],
-                    ['Lyrics', 'Letra'],
-                    ...(videoUrl ? ([['Video', 'Video']] as const) : []),
-                  ] as Array<[StageViewMode, string]>
-                ).map(([m, label]) => {
-                  const active = effectiveStage === m;
-                  return (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => onStageViewModeChange(m)}
-                      className="surco-transition cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-                      style={{
-                        backgroundColor: active ? 'rgba(255,255,255,0.9)' : 'transparent',
-                        color: active ? '#0b0d10' : 'rgba(255,255,255,0.72)',
-                      }}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="relative flex w-full justify-center">
-                {effectiveStage === 'Cover' ? (
-                  <div
-                    onClick={onTogglePlayPause}
-                    className="relative aspect-square w-full max-w-[248px] cursor-pointer overflow-hidden rounded-xl bg-[#181a1f] shadow-[0_14px_34px_rgba(0,0,0,0.48)] xl:max-w-[274px]"
-                  >
-                    {coverInfo?.data_url ? (
-                      <img
-                        src={coverInfo.data_url}
-                        alt={currentTrack?.title ?? 'Portada'}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center">
-                        <Music className="h-12 w-12 text-white/40" />
-                      </div>
-                    )}
-                  </div>
-                ) : effectiveStage === 'Lyrics' ? (
-                  <div className="surco-scroll h-[244px] w-full overflow-y-auto rounded-xl bg-white/[0.04] p-3 text-center">
-                    {parsedLyrics.lines.length > 0 ? (
-                      <div className="space-y-1.5">
-                        {parsedLyrics.lines.map((line, i) => {
-                          const act = parsedLyrics.synced && i === activeLyricIdx;
-                          return (
-                            <button
-                              key={`${i}-${line.text.slice(0, 8)}`}
-                              type="button"
-                              onClick={() => line.timeSecs !== null && onSeek(line.timeSecs)}
-                              className="block w-full cursor-pointer rounded px-1 py-0.5 text-center transition-colors hover:bg-white/10"
-                              style={{
-                                fontSize: act ? '13.5px' : '12px',
-                                fontWeight: act ? 800 : 500,
-                                color: act ? '#ffffff' : 'rgba(255,255,255,0.58)',
-                              }}
-                            >
-                              {line.text}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-                        <FileText className="h-7 w-7 text-white/45" />
-                        <p className="text-[12px] text-white/70">Sin letra cargada</p>
-                        {currentTrack && (
-                          <button
-                            type="button"
-                            onClick={() => onPickTrackLyrics(currentTrack.id)}
-                            className="cursor-pointer rounded-full bg-white px-3 py-1 text-[11px] font-bold text-black"
-                          >
-                            Cargar .lrc
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ) : videoUrl && effectiveStage === 'Video' ? (
-                  <div
-                    onClick={onTogglePlayPause}
-                    className="relative aspect-square w-full max-w-[248px] cursor-pointer overflow-hidden rounded-xl bg-black shadow-lg xl:max-w-[274px]"
-                  >
-                    <video
-                      ref={videoRef}
-                      src={videoUrl}
-                      muted
-                      loop
-                      playsInline
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                ) : (
-                  <VinylTurntable
-                    maxSize={244}
-                    turntableRef={turntableRef}
-                    config={vinyl}
-                    coverUrl={coverInfo?.data_url}
-                    dominantColor={domColor}
-                    accentColor={appearance.accent_color}
-                    trackTitle={currentTrack?.title ?? 'Sin pista'}
-                    trackArtist={currentTrack?.artist ?? 'Tu biblioteca'}
-                    isPlaying={isPlaying}
-                    progress={progress}
-                    onTogglePlayPause={onTogglePlayPause}
-                  />
-                )}
-              </div>
+              {stage}
 
               {exportingVideo && (
                 <div className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-[var(--accent)]">
@@ -471,7 +311,7 @@ export function RightPanel({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <h3 className="truncate text-[18px] leading-snug font-extrabold tracking-tight text-white">
+                    <h3 className="line-clamp-2 text-[18px] leading-snug font-bold tracking-tight text-white">
                       {currentTrack.title}
                     </h3>
                     <button
@@ -581,7 +421,7 @@ export function RightPanel({
                 className="surco-transition group cursor-pointer rounded-xl p-3 hover:bg-white/[0.08]"
                 style={{ backgroundColor: 'var(--card-bg)' }}
               >
-                <p className="mb-2 text-[11.5px] font-bold tracking-wide text-[#b3b3b3]">
+                <p className="mb-2 text-[12.5px] font-medium text-white/60">
                   Siguiente en la cola
                 </p>
                 <div className="flex items-center gap-2.5">
@@ -721,7 +561,7 @@ function VinylEditorContent({
       </div>
 
       {/* Presets rápidos de vinilo */}
-      <EditorCard title="ESTILOS RÁPIDOS DE VINILO">
+      <EditorCard title="Estilos rápidos de vinilo">
         <div className="grid grid-cols-2 gap-1.5">
           {materials.map((m) => {
             const active = vinyl.material === m.id;
@@ -814,7 +654,7 @@ function VinylEditorContent({
       </EditorCard>
 
       {/* Etiqueta central */}
-      <EditorCard title="ETIQUETA CENTRAL">
+      <EditorCard title="Etiqueta central">
         <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#e5e5e5]">
           <input
             type="checkbox"
@@ -982,13 +822,13 @@ function AppearanceEditorContent({
   return (
     <div className="space-y-2.5">
       {/* Control directo de opacidad y transparencia real */}
-      <EditorCard title="OPACIDAD Y TRANSPARENCIA">
+      <EditorCard title="Glass">
         <div className="space-y-2.5">
           <div className="grid grid-cols-2 gap-1.5">
             {(
               [
-                ['DarkOpaque', 'Oscuro Opaco'],
-                ['Translucent', 'Translúcido'],
+                ['Translucent', 'Glass'],
+                ['DarkOpaque', 'Sólido'],
               ] as const
             ).map(([mode, label]) => {
               const active = appearance.mode === mode;
@@ -1003,7 +843,7 @@ function AppearanceEditorContent({
                       panel_opacity:
                         mode === 'Translucent'
                           ? Math.min(0.84, appearance.translucent_opacity)
-                          : appearance.panel_opacity,
+                          : 1,
                     })
                   }
                   className="surco-transition cursor-pointer rounded-full px-2.5 py-1.5 text-[11.5px] font-bold"
@@ -1035,7 +875,7 @@ function AppearanceEditorContent({
           />
 
           <EditorSlider
-            label="Desenfoque (Blur / Cristal)"
+            label="Difuminado"
             value={appearance.translucent_blur}
             min={0}
             max={1}
@@ -1070,7 +910,7 @@ function AppearanceEditorContent({
       </EditorCard>
 
       {/* Selector visual de 8 paletas completas */}
-      <EditorCard title="PALETAS DE COLOR">
+      <EditorCard title="Paletas de color">
         <div className="grid grid-cols-2 gap-1.5">
           {builtinPresets.map((preset) => {
             const active = appearancesEqual(appearance, preset.appearance);
@@ -1083,7 +923,8 @@ function AppearanceEditorContent({
                 key={preset.name}
                 type="button"
                 onClick={() => onChange({ ...preset.appearance })}
-                className="surco-transition flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left ring-1"
+                className="surco-transition flex cursor-pointer items-center gap-1.5 rounded-lg border px-1.5 py-1.5 text-left"
+                title={preset.name}
                 style={{
                   backgroundColor: active
                     ? 'rgba(var(--accent-rgb), 0.16)'
@@ -1102,7 +943,7 @@ function AppearanceEditorContent({
                     style={{ backgroundColor: rgbToHex(preset.appearance.accent_color) }}
                   />
                 </span>
-                <span className="truncate text-[11px] font-semibold">
+                <span className="line-clamp-2 text-[10.5px] leading-tight font-medium tracking-tight">
                   {preset.name}
                 </span>
               </button>
@@ -1112,7 +953,7 @@ function AppearanceEditorContent({
       </EditorCard>
 
       {/* Colores personalizados */}
-      <EditorCard title="PERSONALIZAR COLORES">
+      <EditorCard title="Personalizar colores">
         <div className="space-y-2.5">
           <div>
             <div className="mb-1.5 flex items-center justify-between">
@@ -1180,7 +1021,7 @@ function AppearanceEditorContent({
       </EditorCard>
 
       {/* Guardar presets propios y restaurar */}
-      <EditorCard title="MIS PRESETS">
+      <EditorCard title="Mis presets">
         {customPresets.length > 0 && (
           <div className="mb-2 space-y-1">
             {customPresets.map((preset) => {
@@ -1261,7 +1102,7 @@ function EditorCard({ title, children }: { title: string; children: React.ReactN
       className="rounded-xl p-2.5 xl:p-3"
       style={{ backgroundColor: 'var(--card-bg)' }}
     >
-      <p className="mb-2 text-[10px] font-bold tracking-[0.09em] text-[#8e8e8e] uppercase xl:text-[10.5px]">
+      <p className="mb-2.5 text-[13px] font-semibold text-white">
         {title}
       </p>
       {children}

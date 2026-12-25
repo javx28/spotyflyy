@@ -672,6 +672,23 @@ impl AppCore {
         Some(playlist)
     }
 
+    /// Crea una playlist con las canciones ya importadas de esas rutas, en el mismo orden.
+    pub fn create_playlist_from_paths(&mut self, name: &str, paths: &[PathBuf]) -> Option<Playlist> {
+        let tracks = &self.state.tracks;
+        let track_ids: Vec<u64> = paths
+            .iter()
+            .filter_map(|p| tracks.iter().find(|t| t.path.as_ref() == Some(p)))
+            .map(|t| t.id)
+            .collect();
+        if track_ids.is_empty() {
+            return None;
+        }
+        self.create_playlist(name)?;
+        let playlist = self.state.playlists.last_mut()?;
+        playlist.track_ids = track_ids;
+        Some(playlist.clone())
+    }
+
     /// Guarda o actualiza un preset visual personalizado por nombre.
     pub fn save_custom_preset(
         &mut self,

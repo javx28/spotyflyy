@@ -1,66 +1,48 @@
-// Fondo ambiental reactivo detrás de las tres tarjetas flotantes con soporte real de opacidad y transparencia.
+// Fondo detrás de los paneles: la portada que suena, muy difuminada, es lo que se ve a través del cristal.
 
-import type { AppearanceConfig } from '../types/surco';
+import type { AppearanceConfig, CoverPayload } from '../types/surco';
 import { shiftRgb } from '../utils/format';
+import { SoftCover } from './SoftCover';
 
 interface AmbientBackdropProps {
   appearance: AppearanceConfig;
-  dominantCover: [number, number, number];
+  cover?: CoverPayload;
 }
 
-export function AmbientBackdrop({ appearance, dominantCover }: AmbientBackdropProps) {
-  const panelOp = Math.max(0.2, Math.min(1, appearance.panel_opacity ?? 1));
-  const [cr, cg, cb] = dominantCover;
-  const [ar, ag, ab] = appearance.accent_color;
+export function AmbientBackdrop({ appearance, cover }: AmbientBackdropProps) {
+  const solid = appearance.mode === 'DarkOpaque';
 
-  // En modo Oscuro Opaco con opacidad al 100% y sin transparencia real, es fondo sólido puro.
-  if (appearance.mode === 'DarkOpaque' && !appearance.window_transparency && panelOp >= 0.99) {
-    const [r, g, b] = shiftRgb(appearance.opaque_bg, -18);
+  // En Sólido con opacidad al 100% y sin ver el escritorio, es un color liso.
+  if (solid && !appearance.window_transparency && appearance.panel_opacity >= 0.99) {
     return (
       <div
         aria-hidden
         className="pointer-events-none fixed inset-0 z-0 transition-colors duration-300"
-        style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
+        style={{ backgroundColor: `rgb(${shiftRgb(appearance.opaque_bg, -18).join(' ')})` }}
       />
     );
   }
 
-  // En modo transparente o con opacidad reducida, reducimos el alfa del lienzo base para revelar el escritorio detrás.
-  const baseTint =
-    appearance.mode === 'DarkOpaque'
-      ? shiftRgb(appearance.opaque_bg, -14)
-      : appearance.translucent_tint;
-  const [tr, tg, tb] = baseTint;
-  const effectiveOp =
-    appearance.mode === 'DarkOpaque'
-      ? panelOp
-      : Math.max(0.2, Math.min(0.96, appearance.translucent_opacity));
-  const blur = Math.max(0, Math.min(1, appearance.translucent_blur));
+  const seeDesktop = appearance.window_transparency;
+  const tint = solid ? shiftRgb(appearance.opaque_bg, -14) : shiftRgb(appearance.translucent_tint, -8);
+  const opacity = solid ? appearance.panel_opacity : appearance.translucent_opacity;
 
-  const baseAlpha = appearance.window_transparency
-    ? Math.max(0.06, effectiveOp * 0.42)
-    : panelOp < 0.99
-      ? Math.max(0.18, effectiveOp * 0.72)
-      : 1;
-
-  const orbStrength = appearance.window_transparency
-    ? (0.18 + (1 - effectiveOp) * 0.18).toFixed(3)
-    : (0.34 + (1 - effectiveOp) * 0.36).toFixed(3);
-  const accentStrength = appearance.window_transparency
-    ? (0.1 + blur * 0.1).toFixed(3)
-    : (0.18 + blur * 0.16).toFixed(3);
+  // Con un escritorio claro detrás, por debajo de este mínimo los textos grises no se leen.
+  const desktopTint = 0.6 + opacity * 0.3;
 
   return (
     <div
       aria-hidden
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden transition-all duration-300"
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden transition-colors duration-300"
       style={{
-        backgroundColor: `rgba(${tr}, ${tg}, ${tb}, ${baseAlpha.toFixed(3)})`,
-        backgroundImage: `
-          radial-gradient(62% 58% at 82% 34%, rgba(${cr}, ${cg}, ${cb}, ${orbStrength}) 0%, transparent 72%),
-          radial-gradient(52% 48% at 22% 18%, rgba(${ar}, ${ag}, ${ab}, ${accentStrength}) 0%, transparent 70%)
-        `,
+        backgroundColor: `rgb(${tint.join(' ')} / ${seeDesktop ? desktopTint : 1})`,
       }}
-    />
+    >
+      <SoftCover
+        url={cover?.data_url}
+        amount={appearance.translucent_blur}
+        opacity={seeDesktop ? 0.22 : 0.38}
+      />
+    </div>
   );
 }

@@ -10,6 +10,7 @@ import {
   Music,
   Plus,
   Trash2,
+  Youtube,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type {
@@ -34,6 +35,7 @@ interface LeftSidebarProps {
   onNavigate: (view: MainView) => void;
   onImportFolder: () => void;
   onImportFiles: () => void;
+  onOpenYouTube: () => void;
   onCreatePlaylist: (name: string) => void;
   onDeletePlaylist: (id: number) => void;
 }
@@ -51,6 +53,7 @@ export function LeftSidebar({
   onNavigate,
   onImportFolder,
   onImportFiles,
+  onOpenYouTube,
   onCreatePlaylist,
   onDeletePlaylist,
 }: LeftSidebarProps) {
@@ -84,7 +87,7 @@ export function LeftSidebar({
   const renderLibraryMenu = (positionClass: string) =>
     menuOpen && (
       <div
-        className={`animate-pop-in absolute z-40 w-52 rounded-lg bg-[#242424] p-1.5 shadow-[0_16px_36px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08] ${positionClass}`}
+        className={`animate-pop-in absolute z-40 w-52 surco-pop rounded-lg p-1.5 ${positionClass}`}
       >
         <button
           type="button"
@@ -120,6 +123,17 @@ export function LeftSidebar({
           <FileAudio className="h-4 w-4 text-[#b3b3b3]" />
           <span>Importar audio o video</span>
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMenuOpen(false);
+            onOpenYouTube();
+          }}
+          className="surco-transition flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[12.5px] font-medium text-white hover:bg-white/10"
+        >
+          <Youtube className="h-4 w-4 text-[#b3b3b3]" />
+          <span>Añadir de YouTube o Spotify</span>
+        </button>
       </div>
     );
 
@@ -143,7 +157,7 @@ export function LeftSidebar({
       );
     }
     return (
-      <div className={`${sizeClass} flex shrink-0 items-center justify-center rounded-md bg-[#282828]`}>
+      <div className={`${sizeClass} flex shrink-0 items-center justify-center rounded-md bg-white/10`}>
         <Music className="h-4 w-4 text-[#b3b3b3]" />
       </div>
     );
@@ -162,7 +176,7 @@ export function LeftSidebar({
       );
     }
     return (
-      <div className={`${sizeClass} flex shrink-0 items-center justify-center rounded-md bg-[#282828]`}>
+      <div className={`${sizeClass} flex shrink-0 items-center justify-center rounded-md bg-white/10`}>
         <Disc3 className="h-4 w-4 text-[#b3b3b3]" />
       </div>
     );
@@ -206,7 +220,7 @@ export function LeftSidebar({
                 title="Tus me gusta"
                 onClick={() => onNavigate({ kind: 'Favorites' })}
               >
-                <div className="flex h-11 w-11 items-center justify-center rounded-md bg-gradient-to-br from-[#450af5] via-[#6b5aed] to-[#c4efd9]">
+                <div className="flex h-11 w-11 items-center justify-center rounded-md bg-white/10">
                   <Heart className="h-4.5 w-4.5 fill-white text-white" />
                 </div>
               </CollapsedSidebarItem>
@@ -216,7 +230,7 @@ export function LeftSidebar({
                 title="Todas tus canciones"
                 onClick={() => onNavigate({ kind: 'AllSongs' })}
               >
-                <div className="flex h-11 w-11 items-center justify-center rounded-md bg-gradient-to-br from-[#0f6b3a] to-[#1ed760]">
+                <div className="flex h-11 w-11 items-center justify-center rounded-md bg-white/10">
                   <Music className="h-5 w-5 text-white" strokeWidth={2.2} />
                 </div>
               </CollapsedSidebarItem>
@@ -226,10 +240,10 @@ export function LeftSidebar({
           {libFilter === 'All' && (
             <CollapsedSidebarItem
               active={mainView.kind === 'Albums'}
-              title="Álbumes y Discos"
+              title="Álbumes"
               onClick={() => onNavigate({ kind: 'Albums' })}
             >
-              <div className="flex h-11 w-11 items-center justify-center rounded-md bg-[#262a32]">
+              <div className="flex h-11 w-11 items-center justify-center rounded-md bg-white/10">
                 <Disc3 className="h-5 w-5 text-[#e4e6eb]" strokeWidth={2} />
               </div>
             </CollapsedSidebarItem>
@@ -270,7 +284,7 @@ export function LeftSidebar({
   }
 
   return (
-    <aside className="surco-panel flex h-full w-[216px] shrink-0 flex-col overflow-hidden xl:w-[248px]">
+    <aside className="surco-panel flex h-full w-[232px] shrink-0 flex-col overflow-hidden xl:w-[248px]">
       {/* Cabecera de Tu biblioteca + botón colapsar y botón + con menú contextual */}
       <div
         className="relative flex items-center justify-between px-3.5 pt-3 pb-2 xl:px-4 xl:pt-3.5 xl:pb-2.5"
@@ -369,10 +383,10 @@ export function LeftSidebar({
             <SidebarItem
               active={mainView.kind === 'Favorites'}
               title="Tus me gusta"
-              subtitle={`Lista • ${favoriteCount} ${favoriteCount === 1 ? 'canción' : 'canciones'}`}
+              subtitle={`Lista, ${favoriteCount} ${favoriteCount === 1 ? 'canción' : 'canciones'}`}
               onClick={() => onNavigate({ kind: 'Favorites' })}
               art={
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#450af5] via-[#6b5aed] to-[#c4efd9] xl:h-11 xl:w-11">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white/10 xl:h-11 xl:w-11">
                   <Heart className="h-4.5 w-4.5 fill-white text-white" />
                 </div>
               }
@@ -381,10 +395,10 @@ export function LeftSidebar({
             <SidebarItem
               active={mainView.kind === 'AllSongs'}
               title="Todas tus canciones"
-              subtitle={`Local • ${tracks.length} ${tracks.length === 1 ? 'pista' : 'pistas'}`}
+              subtitle={`Local, ${tracks.length} ${tracks.length === 1 ? 'pista' : 'pistas'}`}
               onClick={() => onNavigate({ kind: 'AllSongs' })}
               art={
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#0f6b3a] to-[#1ed760] xl:h-11 xl:w-11">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white/10 xl:h-11 xl:w-11">
                   <Music className="h-4.5 w-4.5 text-white xl:h-5 xl:w-5" strokeWidth={2.2} />
                 </div>
               }
@@ -395,11 +409,11 @@ export function LeftSidebar({
         {libFilter === 'All' && (
           <SidebarItem
             active={mainView.kind === 'Albums'}
-            title="Álbumes y Discos"
-            subtitle={`Colección • ${albums.length} ${albums.length === 1 ? 'disco' : 'discos'}`}
+            title="Álbumes"
+            subtitle={`Colección, ${albums.length} ${albums.length === 1 ? 'disco' : 'discos'}`}
             onClick={() => onNavigate({ kind: 'Albums' })}
             art={
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[#262a32] xl:h-11 xl:w-11">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white/10 xl:h-11 xl:w-11">
                 <Disc3 className="h-4.5 w-4.5 text-[#e4e6eb] xl:h-5 xl:w-5" strokeWidth={2} />
               </div>
             }
@@ -412,7 +426,7 @@ export function LeftSidebar({
               key={pl.id}
               active={mainView.kind === 'PlaylistDetail' && mainView.playlistId === pl.id}
               title={pl.name}
-              subtitle={`Playlist • ${pl.track_ids.length} ${pl.track_ids.length === 1 ? 'canción' : 'canciones'}`}
+              subtitle={`Playlist, ${pl.track_ids.length} ${pl.track_ids.length === 1 ? 'canción' : 'canciones'}`}
               onClick={() => onNavigate({ kind: 'PlaylistDetail', playlistId: pl.id })}
               onDelete={() => onDeletePlaylist(pl.id)}
               art={getPlaylistArt(pl, false)}
@@ -429,7 +443,7 @@ export function LeftSidebar({
                 mainView.artist === al.artist
               }
               title={al.name}
-              subtitle={`Álbum • ${al.artist}`}
+              subtitle={`Álbum, ${al.artist}`}
               onClick={() =>
                 onNavigate({ kind: 'AlbumDetail', album: al.name, artist: al.artist })
               }
@@ -459,7 +473,7 @@ function CollapsedSidebarItem({
       aria-label={title}
       onClick={onClick}
       className={`surco-transition flex h-13 w-13 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-white/[0.1] ${
-        active ? 'bg-white/12 ring-2 ring-[var(--accent)]/80' : ''
+        active ? 'bg-white/14' : ''
       }`}
     >
       {children}
@@ -479,18 +493,18 @@ interface SidebarItemProps {
 function SidebarItem({ active, title, subtitle, art, onClick, onDelete }: SidebarItemProps) {
   return (
     <div
-      className="surco-transition group relative flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 xl:gap-3 xl:py-2"
+      className="surco-transition group relative flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 xl:gap-3"
       style={{
         backgroundColor: active ? 'rgba(255, 255, 255, 0.11)' : 'transparent',
       }}
       onClick={onClick}
     >
-      <div className="pointer-events-none absolute inset-0 rounded-md bg-white/[0.06] opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
+      <div className="pointer-events-none absolute inset-0 rounded-lg bg-white/[0.06] opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
       <div className="relative z-10 shrink-0">{art}</div>
       <div className="relative z-10 min-w-0 flex-1">
         <p
-          className="truncate text-[13px] font-semibold leading-tight xl:text-[13.5px]"
-          style={{ color: active ? 'var(--accent)' : '#ffffff' }}
+          className="truncate text-[13.5px] font-medium leading-tight"
+          style={{ color: '#ffffff' }}
         >
           {title}
         </p>
