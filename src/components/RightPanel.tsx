@@ -19,7 +19,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   AppearanceConfig,
@@ -34,6 +34,7 @@ import type {
 } from '../types/surco';
 import { albumArtist, appearancesEqual, hexToRgb, rgbToHex } from '../utils/format';
 import { useDismiss } from '../utils/dismiss';
+import { loadCover, paintDisc, paintLight } from '../utils/vinylArt';
 import { VinylTurntable } from './VinylTurntable';
 
 interface RightPanelProps {
@@ -505,23 +506,23 @@ function VinylEditorContent({
   const dom = coverInfo?.dominant_color ?? ([64, 118, 152] as [number, number, number]);
 
   const materials: Array<{ id: VinylMaterial; label: string }> = [
-    { id: 'ClassicBlack', label: 'Clásico negro' },
-    { id: 'Translucent', label: 'Translúcido' },
-    { id: 'Colored', label: 'De color' },
-    { id: 'Splatter', label: 'Salpicado' },
+    { id: 'ClassicBlack', label: 'Negro' },
+    { id: 'Colored', label: 'Color' },
+    { id: 'Translucent', label: 'Cristal' },
+    { id: 'PictureDisc', label: 'Portada' },
     { id: 'Marble', label: 'Mármol' },
-    { id: 'GoldEdition', label: 'Edición oro' },
-    { id: 'Holographic', label: 'Holográfico' },
-    { id: 'PictureDisc', label: 'Con imagen' },
+    { id: 'Splatter', label: 'Salpicado' },
+    { id: 'Holographic', label: 'Nácar' },
+    { id: 'GoldEdition', label: 'Oro' },
   ];
 
   const vinylSwatches: Array<[number, number, number]> = [
-    [214, 62, 74],
-    [52, 134, 214],
-    [30, 215, 96],
-    [232, 164, 62],
-    [168, 98, 220],
-    [235, 228, 214],
+    [116, 64, 62],
+    [66, 84, 106],
+    [86, 102, 84],
+    [184, 154, 112],
+    [98, 82, 112],
+    [216, 206, 190],
   ];
 
   const needsPrimaryColor =
@@ -552,23 +553,28 @@ function VinylEditorContent({
         />
       </div>
 
-      {/* Presets rápidos de vinilo */}
-      <EditorCard title="Material">
-        <div className="grid grid-cols-2 gap-1.5">
+      <EditorCard title="Acabado">
+        <div className="grid grid-cols-4 gap-x-1 gap-y-2.5">
           {materials.map((m) => {
             const active = vinyl.material === m.id;
             return (
               <button
                 key={m.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => onChange({ ...vinyl, material: m.id })}
-                className="surco-transition cursor-pointer rounded-full px-2.5 py-1.5 text-[11.5px] font-semibold"
-                style={{
-                  backgroundColor: active ? '#ffffff' : 'var(--pill-bg)',
-                  color: active ? '#000000' : '#f0f0f0',
-                }}
+                className="group flex cursor-pointer flex-col items-center gap-1.5 rounded-lg"
               >
-                {m.label}
+                <span
+                  className={`surco-transition relative h-12 w-12 rounded-full ring-offset-2 ring-offset-[#1c1c1e] group-hover:scale-105 ${
+                    active ? 'ring-2 ring-white' : ''
+                  }`}
+                >
+                  <DiscSwatch vinyl={vinyl} material={m.id} cover={coverInfo} />
+                </span>
+                <span className={`text-[11px] leading-none font-medium ${active ? 'text-white' : 'text-white/70'}`}>
+                  {m.label}
+                </span>
               </button>
             );
           })}
@@ -729,15 +735,18 @@ function VinylEditorContent({
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={(v) => onChange({ ...vinyl, scale: v })}
           />
-          <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[12px] text-[#e5e5e5]">
-            <input
-              type="checkbox"
-              checked={vinyl.show_tonearm}
-              onChange={(e) => onChange({ ...vinyl, show_tonearm: e.target.checked })}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-            <span>Mostrar brazo y aguja</span>
-          </label>
+          {/* Con la funda no hay sitio para el brazo. */}
+          {!vinyl.show_sleeve && (
+            <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[12px] text-[#e5e5e5]">
+              <input
+                type="checkbox"
+                checked={vinyl.show_tonearm}
+                onChange={(e) => onChange({ ...vinyl, show_tonearm: e.target.checked })}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+              <span>Mostrar brazo y aguja</span>
+            </label>
+          )}
         </div>
 
         <button
@@ -750,6 +759,39 @@ function VinylEditorContent({
         </button>
       </EditorCard>
     </div>
+  );
+}
+
+/// El mismo disco en pequeño, para elegir el acabado viéndolo.
+function DiscSwatch({
+  vinyl,
+  material,
+  cover,
+}: {
+  vinyl: VinylConfig;
+  material: VinylMaterial;
+  cover?: CoverPayload;
+}) {
+  const discRef = useRef<HTMLCanvasElement>(null);
+  const lightRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let current = true;
+    loadCover(cover?.data_url).then((img) => {
+      if (!current || !discRef.current || !lightRef.current) return;
+      const config = { ...vinyl, material, label_use_cover: true, label_custom_text: '' };
+      paintDisc(discRef.current, 128, config, img, '', '');
+      paintLight(lightRef.current, 128, config, cover?.dominant_color ?? [255, 255, 255]);
+    });
+    return () => {
+      current = false;
+    };
+    // El resto de ajustes apenas se nota a este tamaño y repintaría las ocho al mover un control.
+  }, [material, cover, vinyl.disc_color, vinyl.secondary_color, vinyl.label_color]);
+  return (
+    <>
+      <canvas ref={discRef} className="absolute inset-0 h-full w-full" />
+      <canvas ref={lightRef} className="absolute inset-0 h-full w-full" />
+    </>
   );
 }
 

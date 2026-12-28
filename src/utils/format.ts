@@ -1,5 +1,6 @@
-// Utilidades de formato de tiempo, conversión RGB/Hex y respaldo de carátulas geométricas.
+// Utilidades de formato de tiempo, conversión RGB/Hex y portadas de fábrica.
 
+import portadas from '../portadas.json';
 import type { AppearanceConfig, CoverPayload, Track, VinylConfig } from '../types/surco';
 
 /// Formatea segundos en MM:SS.
@@ -96,10 +97,10 @@ export function appearancesEqual(a: AppearanceConfig, b: AppearanceConfig): bool
 export function defaultVinylConfig(): VinylConfig {
   return {
     material: 'ClassicBlack',
-    disc_color: [214, 69, 80],
-    secondary_color: [245, 200, 92],
+    disc_color: [116, 64, 62],
+    secondary_color: [216, 206, 190],
     disc_opacity: 0.72,
-    label_color: [226, 152, 72],
+    label_color: [184, 154, 112],
     label_use_cover: true,
     label_custom_text: '',
     label_size: 0.34,
@@ -124,118 +125,12 @@ export function defaultAppearanceConfig(): AppearanceConfig {
   };
 }
 
-/// Genera una carátula geométrica procedural en Canvas para el modo demo web.
-export function generateProceduralCoverUrl(key: string, size = 256): CoverPayload {
-  let hash = 2166136261 >>> 0;
-  for (let i = 0; i < key.length; i++) {
-    hash ^= key.charCodeAt(i);
-    hash = Math.imul(hash, 16777619) >>> 0;
-  }
-
-  const palettes: Array<[[number, number, number], [number, number, number], [number, number, number]]> = [
-    [[18, 32, 58], [88, 158, 226], [224, 240, 255]],
-    [[24, 38, 68], [224, 122, 95], [242, 204, 143]],
-    [[20, 48, 46], [64, 178, 146], [220, 236, 214]],
-    [[46, 24, 52], [186, 88, 134], [244, 184, 140]],
-    [[34, 26, 22], [206, 132, 62], [240, 222, 194]],
-    [[18, 30, 56], [72, 149, 239], [168, 218, 220]],
-    [[54, 22, 30], [218, 74, 84], [246, 206, 180]],
-    [[26, 24, 46], [134, 98, 224], [216, 202, 255]],
-  ];
-
-  const keyIndex: Record<string, number> = {
-    'demo::t1': 0,
-    'demo::t2': 1,
-    'demo::sesiones': 1,
-    'demo::t3': 2,
-    'demo::cuaderno': 2,
-    'demo::t4': 3,
-    'demo::t5': 4,
-    'demo::silencio': 4,
-    'demo::t6': 5,
-    'demo::t7': 6,
-    'demo::archivo': 6,
-    'demo::t8': 7,
-  };
-  const idx = keyIndex[key] ?? hash % palettes.length;
-  const [bg, mid, hi] = palettes[idx];
-  const variantMap: Record<string, number> = {
-    'demo::t1': 0,
-    'demo::t2': 2,
-    'demo::t3': 1,
-    'demo::t4': 0,
-    'demo::t5': 2,
-    'demo::t6': 1,
-    'demo::t7': 0,
-    'demo::t8': 1,
-  };
-  const variant = variantMap[key] ?? (hash >>> 8) % 3;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    return { data_url: '', dominant_color: mid };
-  }
-
-  const grad = ctx.createLinearGradient(0, 0, size * 0.8, size);
-  grad.addColorStop(0, `rgb(${bg[0]}, ${bg[1]}, ${bg[2]})`);
-  grad.addColorStop(1, `rgb(${mid[0]}, ${mid[1]}, ${mid[2]})`);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-
-  if (variant === 0) {
-    ctx.strokeStyle = `rgba(${mid[0]}, ${mid[1]}, ${mid[2]}, 0.55)`;
-    ctx.lineWidth = 1.5;
-    for (let r = size * 0.18; r <= size * 0.46; r += size * 0.06) {
-      ctx.beginPath();
-      ctx.arc(size * 0.5, size * 0.5, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.fillStyle = `rgba(${hi[0]}, ${hi[1]}, ${hi[2]}, 0.94)`;
-    ctx.beginPath();
-    ctx.arc(size * 0.62, size * 0.38, size * 0.27, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (variant === 1) {
-    ctx.fillStyle = `rgba(${mid[0]}, ${mid[1]}, ${mid[2]}, 0.72)`;
-    ctx.beginPath();
-    ctx.moveTo(0, size * 0.58);
-    for (let x = 0; x <= size; x += 6) {
-      const wave = Math.sin((x / size) * 9 + 1.5) * size * 0.06 + size * 0.58;
-      ctx.lineTo(x, wave);
-    }
-    ctx.lineTo(size, size);
-    ctx.lineTo(0, size);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = `rgba(${hi[0]}, ${hi[1]}, ${hi[2]}, 0.92)`;
-    ctx.beginPath();
-    ctx.arc(size * 0.34, size * 0.34, size * 0.18, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    const drawDisc = (r: number, color: [number, number, number], alpha: number) => {
-      ctx.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]}, ${alpha})`;
-      ctx.beginPath();
-      ctx.arc(size * 0.5, size * 0.52, size * r, 0, Math.PI * 2);
-      ctx.fill();
-    };
-    drawDisc(0.4, mid, 0.8);
-    drawDisc(0.24, hi, 0.85);
-    drawDisc(0.1, bg, 0.9);
-  }
-
-  const dom: [number, number, number] = [
-    Math.round(bg[0] * 0.3 + mid[0] * 0.55 + hi[0] * 0.15),
-    Math.round(bg[1] * 0.3 + mid[1] * 0.55 + hi[1] * 0.15),
-    Math.round(bg[2] * 0.3 + mid[2] * 0.55 + hi[2] * 0.15),
-  ];
-
-  return {
-    data_url: canvas.toDataURL('image/png'),
-    dominant_color: dom,
-  };
+/// Portada de fábrica en la vista previa sin motor. En la app la elige `stock_cover`, en `library.rs`, de la misma lista.
+export function stockCover(key: string): CoverPayload {
+  const demo = /^demo::t(\d+)$/.exec(key);
+  const pick = demo ? Number(demo[1]) - 1 : [...key].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7);
+  const [name, color] = portadas[pick % portadas.length] as [string, [number, number, number]];
+  return { data_url: `/portadas/${name}.jpg`, dominant_color: color };
 }
 
 /// Artista con el que se agrupa el álbum de una canción.

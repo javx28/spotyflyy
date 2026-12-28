@@ -3,7 +3,7 @@
 use crate::model::{AlbumGroup, CoverPayload, Playlist, Track};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
-use image::{codecs::jpeg::JpegEncoder, ImageFormat, RgbImage, RgbaImage};
+use image::{codecs::jpeg::JpegEncoder, ImageFormat, RgbImage};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey};
@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::LazyLock;
 use walkdir::WalkDir;
 
 /// Extensiones de audio local soportadas.
@@ -742,14 +743,12 @@ impl CoverStore {
         }
     }
 
-    /// Devuelve el payload de carátula para la clave dada, generando una portada geométrica si no existe.
+    /// Devuelve la carátula de esa clave; si no tiene, le pone una de fábrica.
     pub fn ensure_cover(&mut self, key: &str) -> CoverPayload {
         if let Some(payload) = self.entries.get(key) {
             return payload.clone();
         }
-        let generated = generate_procedural_cover(key, 512);
-        let payload = encode_cover(&image::DynamicImage::ImageRgba8(generated).to_rgb8())
-            .expect("Portada generada válida");
+        let payload = stock_cover(key);
         self.entries.insert(key.to_string(), payload.clone());
         payload
     }
@@ -841,136 +840,26 @@ pub fn compute_dominant_color(img: &RgbImage) -> [u8; 3] {
     ]
 }
 
-/// Genera una carátula minimalista geométrica en alta calidad cuando la pista no tiene imagen incrustada.
-pub fn generate_procedural_cover(key: &str, size: usize) -> RgbaImage {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for b in key.bytes() {
-        hash ^= b as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
+/// Portadas de fábrica: los nombres de `public/portadas` y su color. Las ocho primeras son, en orden,
+/// las de las canciones de ejemplo; todas sirven para las canciones que no traen imagen.
+pub static STOCK_COVERS: LazyLock<Vec<(String, [u8; 3])>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../src/portadas.json")).expect("portadas.json válido")
+});
+
+/// Portada de fábrica que le toca a una clave: siempre la misma.
+fn stock_cover(key: &str) -> CoverPayload {
+    let demo = key.strip_prefix("demo::t").and_then(|n| n.parse::<usize>().ok());
+    let pick = demo.map_or_else(
+        || {
+            let mut hasher = DefaultHasher::new();
+            key.hash(&mut hasher);
+            hasher.finish() as usize
+        },
+        |n| n.saturating_sub(1),
+    );
+    let (name, color) = &STOCK_COVERS[pick % STOCK_COVERS.len()];
+    CoverPayload {
+        data_url: format!("/portadas/{name}.jpg"),
+        dominant_color: *color,
     }
-
-    const PALETTES: &[([f32; 3], [f32; 3], [f32; 3])] = &[
-        ([18.0, 32.0, 58.0], [88.0, 158.0, 226.0], [224.0, 240.0, 255.0]),
-        ([24.0, 38.0, 68.0], [224.0, 122.0, 95.0], [242.0, 204.0, 143.0]),
-        ([20.0, 48.0, 46.0], [64.0, 178.0, 146.0], [220.0, 236.0, 214.0]),
-        ([46.0, 24.0, 52.0], [186.0, 88.0, 134.0], [244.0, 184.0, 140.0]),
-        ([34.0, 26.0, 22.0], [206.0, 132.0, 62.0], [240.0, 222.0, 194.0]),
-        ([18.0, 30.0, 56.0], [72.0, 149.0, 239.0], [168.0, 218.0, 220.0]),
-        ([54.0, 22.0, 30.0], [218.0, 74.0, 84.0], [246.0, 206.0, 180.0]),
-        ([26.0, 24.0, 46.0], [134.0, 98.0, 224.0], [216.0, 202.0, 255.0]),
-    ];
-
-    let idx = match key {
-        "demo::t1" => 0,
-        "demo::t2" | "demo::sesiones" => 1,
-        "demo::t3" | "demo::cuaderno" => 2,
-        "demo::t4" => 3,
-        "demo::t5" | "demo::silencio" => 4,
-        "demo::t6" => 5,
-        "demo::t7" | "demo::archivo" => 6,
-        "demo::t8" => 7,
-        _ => (hash as usize) % PALETTES.len(),
-    };
-    let (bg, mid, hi) = PALETTES[idx];
-    let variant = match key {
-        "demo::t1" => 0,
-        "demo::t2" => 2,
-        "demo::t3" => 1,
-        "demo::t4" => 0,
-        "demo::t5" => 2,
-        "demo::t6" => 1,
-        "demo::t7" => 0,
-        "demo::t8" => 1,
-        _ => (hash >> 8) % 3,
-    };
-
-    let mut pixels = vec![0u8; size * size * 4];
-    let inv = 1.0 / size as f32;
-
-    for y in 0..size {
-        let ny = y as f32 * inv;
-        for x in 0..size {
-            let nx = x as f32 * inv;
-            let t = (nx * 0.55 + ny * 0.75).clamp(0.0, 1.0);
-            let mut r = bg[0] * (1.0 - t * 0.45) + mid[0] * (t * 0.45);
-            let mut g = bg[1] * (1.0 - t * 0.45) + mid[1] * (t * 0.45);
-            let mut b = bg[2] * (1.0 - t * 0.45) + mid[2] * (t * 0.45);
-
-            let dx = nx - 0.5;
-            let dy = ny - 0.5;
-            let dist = (dx * dx + dy * dy).sqrt();
-
-            match variant {
-                0 => {
-                    let d_orb = ((nx - 0.62).powi(2) + (ny - 0.38).powi(2)).sqrt();
-                    let orb = smoothstep(0.29, 0.275, d_orb);
-                    r = lerp(r, hi[0], orb * 0.92);
-                    g = lerp(g, hi[1], orb * 0.92);
-                    b = lerp(b, hi[2], orb * 0.92);
-
-                    let ring = ((dist * 26.0).sin().abs() < 0.14) && dist > 0.18 && dist < 0.46;
-                    if ring {
-                        r = lerp(r, mid[0], 0.55);
-                        g = lerp(g, mid[1], 0.55);
-                        b = lerp(b, mid[2], 0.55);
-                    }
-                }
-                1 => {
-                    let wave = (nx * 9.0 + ny * 2.5).sin() * 0.06 + 0.58;
-                    if ny > wave {
-                        let depth = ((ny - wave) * 2.4).clamp(0.0, 1.0);
-                        r = lerp(r, mid[0], 0.72 * (1.0 - depth * 0.35));
-                        g = lerp(g, mid[1], 0.72 * (1.0 - depth * 0.35));
-                        b = lerp(b, mid[2], 0.72 * (1.0 - depth * 0.35));
-                    }
-                    let d_moon = ((nx - 0.34).powi(2) + (ny - 0.34).powi(2)).sqrt();
-                    let moon = smoothstep(0.19, 0.178, d_moon);
-                    r = lerp(r, hi[0], moon * 0.9);
-                    g = lerp(g, hi[1], moon * 0.9);
-                    b = lerp(b, hi[2], moon * 0.9);
-                }
-                _ => {
-                    let d1 = ((nx - 0.5).powi(2) + (ny - 0.52).powi(2)).sqrt();
-                    let outer = smoothstep(0.41, 0.395, d1);
-                    let inner = smoothstep(0.24, 0.228, d1);
-                    let core = smoothstep(0.10, 0.09, d1);
-                    r = lerp(r, mid[0], outer * 0.8);
-                    g = lerp(g, mid[1], outer * 0.8);
-                    b = lerp(b, mid[2], outer * 0.8);
-
-                    r = lerp(r, hi[0], inner * 0.85);
-                    g = lerp(g, hi[1], inner * 0.85);
-                    b = lerp(b, hi[2], inner * 0.85);
-
-                    r = lerp(r, bg[0], core * 0.9);
-                    g = lerp(g, bg[1], core * 0.9);
-                    b = lerp(b, bg[2], core * 0.9);
-                }
-            }
-
-            let grain = (((x.wrapping_mul(374761393) ^ y.wrapping_mul(668265263)) & 255) as f32
-                / 255.0
-                - 0.5)
-                * 8.0;
-
-            let off = (y * size + x) * 4;
-            pixels[off] = (r + grain).clamp(0.0, 255.0) as u8;
-            pixels[off + 1] = (g + grain).clamp(0.0, 255.0) as u8;
-            pixels[off + 2] = (b + grain).clamp(0.0, 255.0) as u8;
-            pixels[off + 3] = 255;
-        }
-    }
-
-    RgbaImage::from_raw(size as u32, size as u32, pixels).expect("Tamaño RGBA válido")
-}
-
-#[inline]
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
-}
-
-#[inline]
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }

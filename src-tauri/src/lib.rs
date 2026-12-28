@@ -138,8 +138,8 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::library::{
-        compute_dominant_color, cover_from_bytes, create_demo_library, generate_procedural_cover, group_albums,
-        is_supported_audio, is_supported_video,
+        compute_dominant_color, cover_from_bytes, create_demo_library, group_albums, is_supported_audio,
+        is_supported_video, STOCK_COVERS,
     };
     use super::model::{AppearanceConfig, PersistedState, UiMode, VinylConfig, VinylMaterial};
     use super::presets::builtin_presets;
@@ -182,10 +182,19 @@ mod tests {
     }
 
     #[test]
-    fn calcula_color_dominante_de_caratula_procedural() {
-        let img = image::DynamicImage::ImageRgba8(generate_procedural_cover("demo::sesiones", 128));
-        let dom = compute_dominant_color(&img.to_rgb8());
-        assert!(dom[0] > 0 || dom[1] > 0 || dom[2] > 0);
+    fn cada_portada_de_fabrica_existe_y_lleva_su_color() {
+        for (name, color) in STOCK_COVERS.iter() {
+            let img = image::open(format!("../public/portadas/{name}.jpg")).expect(name).to_rgb8();
+            assert_eq!(img.width(), img.height(), "{name} no es cuadrada");
+            let real = compute_dominant_color(&img);
+            let close = real.iter().zip(color).all(|(a, b)| a.abs_diff(*b) <= 2);
+            assert!(close, "en src/portadas.json, el color de {name} debe ser {real:?}");
+        }
+    }
+
+    #[test]
+    fn prepara_portadas_de_cualquier_forma() {
+        let img = image::open("../public/portadas/bruma.jpg").unwrap().thumbnail(128, 128);
 
         // Una portada apaisada se recorta; un JPEG cuadrado se usa sin volver a comprimirlo.
         let mut jpeg = std::io::Cursor::new(Vec::new());

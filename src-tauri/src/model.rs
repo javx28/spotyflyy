@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 fn default_secondary_color() -> [u8; 3] {
-    [245, 200, 92]
+    [216, 206, 190]
 }
 
 fn default_panel_opacity() -> f32 {
@@ -111,10 +111,10 @@ impl Default for VinylConfig {
     fn default() -> Self {
         Self {
             material: VinylMaterial::ClassicBlack,
-            disc_color: [214, 69, 80],
+            disc_color: [116, 64, 62],
             secondary_color: default_secondary_color(),
             disc_opacity: 0.72,
-            label_color: [226, 152, 72],
+            label_color: [184, 154, 112],
             label_use_cover: true,
             label_custom_text: String::new(),
             label_size: 0.34,

@@ -80,6 +80,17 @@ impl AppState {
             state.tracks = demo_tracks;
         }
 
+        // Quien nunca cambió los colores de fábrica antiguos, más vivos, recibe los nuevos.
+        let colors = &mut state.vinyl;
+        if (colors.disc_color, colors.secondary_color, colors.label_color)
+            == ([214, 69, 80], [245, 200, 92], [226, 152, 72])
+        {
+            let new = VinylConfig::default();
+            colors.disc_color = new.disc_color;
+            colors.secondary_color = new.secondary_color;
+            colors.label_color = new.label_color;
+        }
+
         let mut covers = CoverStore::new();
         // Prioridad absoluta a carátulas personalizadas elegidas por el usuario.
         covers.warm_custom_covers(&state.custom_covers);

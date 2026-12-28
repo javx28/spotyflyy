@@ -21,7 +21,7 @@ import type {
 import {
   defaultAppearanceConfig,
   defaultVinylConfig,
-  generateProceduralCoverUrl,
+  stockCover,
   groupAlbumsFromTracks,
 } from '../utils/format';
 
@@ -229,7 +229,7 @@ function createMockMemory(): MockMemory {
   const covers: Record<string, CoverPayload> = {};
   for (const t of tracks) {
     if (!covers[t.cover_key]) {
-      covers[t.cover_key] = generateProceduralCoverUrl(t.cover_key);
+      covers[t.cover_key] = stockCover(t.cover_key);
     }
   }
 
@@ -775,7 +775,7 @@ export const surcoBridge = {
       return invoke<CoverPayload | null>('reset_cover_image', { coverKey });
     }
     if (coverKey.startsWith('playlist::')) return null;
-    return generateProceduralCoverUrl(coverKey);
+    return stockCover(coverKey);
   },
 
   async pickTrackLyrics(trackId: number): Promise<Track | null> {
