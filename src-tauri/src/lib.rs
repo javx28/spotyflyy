@@ -125,6 +125,7 @@ pub fn run() {
             engine::engine_status,
             engine::engine_remove,
             engine::engine_import,
+            engine::translate_track_lyrics,
         ])
         .build(tauri::generate_context!())
         .expect("Error al ejecutar la aplicación Tauri Surco")

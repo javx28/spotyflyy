@@ -789,6 +789,7 @@ export const surcoBridge = {
     const tr = m.tracks.find((t) => t.id === trackId);
     if (!tr) return null;
     tr.lyrics = txt.trim() || null;
+    tr.lyrics_es = null;
     return { ...tr };
   },
 
@@ -800,7 +801,15 @@ export const surcoBridge = {
     const tr = m.tracks.find((t) => t.id === trackId);
     if (!tr) return null;
     tr.lyrics = lyrics?.trim() || null;
+    tr.lyrics_es = null;
     return { ...tr };
+  },
+
+  async translateTrackLyrics(trackId: number): Promise<Track> {
+    if (isTauriEnv()) {
+      return invoke<Track>('translate_track_lyrics', { trackId });
+    }
+    throw 'La traducción solo funciona en la app instalada.';
   },
 
   async pickTrackVideo(trackId: number): Promise<Track | null> {

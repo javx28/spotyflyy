@@ -38,6 +38,7 @@ import type {
 import { useDismiss, useEscape } from '../utils/dismiss';
 import { formatTime } from '../utils/format';
 import { SoftCover } from './SoftCover';
+import { LyricsLanguageSwitch, type LyricsLanguage } from './SongStage';
 import { formatAudioSpecs, searchLyrics } from '../utils/lyrics';
 
 /// Pregunta antes de algo que no se puede deshacer.
@@ -217,11 +218,13 @@ export function AddToPlaylistModal({
 /// Añade o corrige la letra: buscándola en internet, desde un archivo o escribiéndola.
 export function LyricsModal({
   track,
+  language,
   onPickFile,
   onSave,
   onClose,
 }: {
   track: Track;
+  language: LyricsLanguage;
   onPickFile: () => void;
   onSave: (lyrics: string) => void;
   onClose: () => void;
@@ -320,7 +323,11 @@ export function LyricsModal({
           {notice}
         </p>
 
-        <div className="mt-2 flex justify-end">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-[12.5px] text-[#d0d0d0]">
+            Verla en
+            <LyricsLanguageSwitch {...language} />
+          </div>
           <button
             type="button"
             onClick={() => onSave(draft)}

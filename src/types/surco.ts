@@ -61,6 +61,8 @@ export interface Track {
   bit_depth: number | null;
   bitrate_kbps: number | null;
   lyrics: string | null;
+  /** La misma letra en español; igual a `lyrics` si ya lo estaba. Falta hasta que se pide. */
+  lyrics_es?: string | null;
   /** Artista del disco entero; en las colaboraciones es distinto del de la canción. */
   album_artist?: string | null;
 }

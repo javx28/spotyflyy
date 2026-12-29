@@ -1,7 +1,7 @@
 // Cómo se ve la canción: portada, disco, letra y los estilos tipo Instagram, con su selector.
 // Lo usan el panel derecho, la vista inmersiva y el modo compacto.
 
-import { FileText, Film, ImagePlus, Music } from 'lucide-react';
+import { FileText, Film, ImagePlus, Loader2, Music } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, Ref } from 'react';
 import type { CoverPayload, StageViewMode, Track, VinylConfig } from '../types/surco';
@@ -35,7 +35,7 @@ const TONE_LABELS: Record<SongTone, string> = {
   accent: 'Color de la app',
 };
 
-const LYRIC_MODES: StageViewMode[] = ['Lyrics', 'Karaoke', 'Word', 'Typewriter', 'Blocks'];
+export const LYRIC_MODES: StageViewMode[] = ['Lyrics', 'Karaoke', 'Word', 'Typewriter', 'Blocks'];
 
 const styleFor = (mode: StageViewMode, hasVideo: boolean) =>
   STYLES.find((s) => s.id === mode && (s.id !== 'Video' || hasVideo)) ?? STYLES[0];
@@ -241,6 +241,34 @@ export function SongStage({
   );
 }
 
+export interface LyricsLanguage {
+  spanish: boolean;
+  translating: boolean;
+  onChange: (spanish: boolean) => void;
+}
+
+/// Letra original o en español.
+export function LyricsLanguageSwitch({ spanish, translating, onChange }: LyricsLanguage) {
+  return (
+    <div role="group" aria-label="Idioma de la letra" className="flex shrink-0 rounded-full bg-white/8 p-0.5">
+      {[false, true].map((es) => (
+        <button
+          key={String(es)}
+          type="button"
+          aria-pressed={es === spanish}
+          onClick={() => onChange(es)}
+          className={`surco-transition flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-medium ${
+            es === spanish ? 'bg-white/16 text-white' : 'text-white/70 hover:text-white'
+          }`}
+        >
+          {es && translating && <Loader2 className="h-3 w-3 animate-spin" />}
+          {!es ? 'Original' : translating ? 'Traduciendo…' : 'Español'}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /// Tira para elegir cómo se ve la canción y, si el estilo lo admite, su color.
 export function SongStylePicker({
   mode,
@@ -250,6 +278,7 @@ export function SongStylePicker({
   cover,
   accentColor,
   hasVideo,
+  language,
 }: {
   mode: StageViewMode;
   onModeChange: (mode: StageViewMode) => void;
@@ -258,6 +287,7 @@ export function SongStylePicker({
   cover?: CoverPayload;
   accentColor: Rgb;
   hasVideo: boolean;
+  language: LyricsLanguage | null;
 }) {
   const styles = STYLES.filter((s) => s.id !== 'Video' || hasVideo);
   const style = styleFor(mode, hasVideo);
@@ -265,30 +295,35 @@ export function SongStylePicker({
   return (
     <div className="flex w-full flex-col items-center gap-2">
       <StyleStrip styles={styles} mode={style.id} coverUrl={cover?.data_url} onPick={onModeChange} />
-      <div className="flex items-center gap-1 empty:hidden" role="group" aria-label="Color">
-        {style.tones?.map((t) => (
-          <button
-            key={t}
-            type="button"
-            aria-pressed={t === active}
-            aria-label={TONE_LABELS[t]}
-            title={TONE_LABELS[t]}
-            onClick={() => onToneChange(t)}
-            className="group flex h-7 w-7 cursor-pointer items-center justify-center rounded-full"
-          >
-            <span
-              className={`surco-transition h-3.5 w-3.5 rounded-full ring-offset-2 ring-offset-black/40 group-hover:scale-115 ${
-                t === active ? 'ring-[1.5px] ring-white' : 'ring-1 ring-white/30'
-              }`}
-              style={{
-                background:
-                  t === 'glass'
-                    ? 'linear-gradient(135deg, rgba(255,255,255,0.6), rgba(255,255,255,0.08))'
-                    : rgbToHex(toneColor(t, cover, accentColor)),
-              }}
-            />
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 empty:hidden">
+        {style.tones && (
+          <div className="flex items-center gap-1" role="group" aria-label="Color">
+            {style.tones.map((t) => (
+              <button
+                key={t}
+                type="button"
+                aria-pressed={t === active}
+                aria-label={TONE_LABELS[t]}
+                title={TONE_LABELS[t]}
+                onClick={() => onToneChange(t)}
+                className="group flex h-7 w-7 cursor-pointer items-center justify-center rounded-full"
+              >
+                <span
+                  className={`surco-transition h-3.5 w-3.5 rounded-full ring-offset-2 ring-offset-black/40 group-hover:scale-115 ${
+                    t === active ? 'ring-[1.5px] ring-white' : 'ring-1 ring-white/30'
+                  }`}
+                  style={{
+                    background:
+                      t === 'glass'
+                        ? 'linear-gradient(135deg, rgba(255,255,255,0.6), rgba(255,255,255,0.08))'
+                        : rgbToHex(toneColor(t, cover, accentColor)),
+                  }}
+                />
+              </button>
+            ))}
+          </div>
+        )}
+        {language && <LyricsLanguageSwitch {...language} />}
       </div>
     </div>
   );

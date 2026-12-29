@@ -45,6 +45,9 @@ pub struct Track {
     pub bitrate_kbps: Option<u32>,
     #[serde(default)]
     pub lyrics: Option<String>,
+    /// La misma letra en español (igual a `lyrics` si ya lo estaba). Vacía hasta que se pide.
+    #[serde(default)]
+    pub lyrics_es: Option<String>,
     /// Artista del disco entero; en las colaboraciones es distinto del de la canción.
     #[serde(default)]
     pub album_artist: Option<String>,

@@ -16,7 +16,14 @@ import {
 } from './components/ModalsAndToast';
 import { PlayerBar } from './components/PlayerBar';
 import { RightPanel } from './components/RightPanel';
-import { SongLyrics, SongStage, SongStylePicker, type SongTone } from './components/SongStage';
+import {
+  LYRIC_MODES,
+  SongLyrics,
+  SongStage,
+  SongStylePicker,
+  type LyricsLanguage,
+  type SongTone,
+} from './components/SongStage';
 import { YouTubeImport } from './components/YouTubeImport';
 import { TopBar } from './components/TopBar';
 import type { VinylTurntableHandle } from './components/VinylTurntable';
@@ -48,6 +55,7 @@ import {
 
 const STAGE_KEY = 'surco.songStyle';
 const TONE_KEY = 'surco.songTone';
+const SPANISH_KEY = 'surco.spanishLyrics';
 
 /// Último estilo de canción que eligió el usuario.
 const savedStage = () => (localStorage.getItem(STAGE_KEY) ?? 'Vinyl') as StageViewMode;
@@ -96,6 +104,10 @@ export function App() {
   const [songTone, setSongTone] = useState(
     () => (localStorage.getItem(TONE_KEY) ?? 'glass') as SongTone
   );
+  const [spanishLyrics, setSpanishLyrics] = useState(() => localStorage.getItem(SPANISH_KEY) === '1');
+  const [translatingId, setTranslatingId] = useState<number | null>(null);
+  /// Acaba de pulsar «Español»: si la letra ya lo estaba, hay que decírselo.
+  const askedSpanishRef = useRef(false);
   const [lyricsModalId, setLyricsModalId] = useState<number | null>(null);
   const [focusModalOpen, setFocusModalOpen] = useState(false);
   const [focusClosing, setFocusClosing] = useState(false);
@@ -552,6 +564,56 @@ export function App() {
     }
   };
 
+  // La traducción se pide solo si la letra está a la vista: ocupa el procesador varios segundos.
+  const lyricsBeside = focusModalOpen && window.innerWidth > 860;
+  const lyricsOnScreen =
+    lyricsBeside ||
+    (LYRIC_MODES.includes(stageViewMode) &&
+      (focusModalOpen || compactMode || (rightPanelOpen && rightTab === 'NowPlaying')));
+  const toTranslate =
+    spanishLyrics && lyricsOnScreen && currentTrack?.lyrics && currentTrack.lyrics_es == null
+      ? currentTrack.id
+      : null;
+  useEffect(() => {
+    if (toTranslate === null) return;
+    // Al pasar canciones deprisa no se traduce cada una.
+    const timer = window.setTimeout(async () => {
+      setTranslatingId(toTranslate);
+      try {
+        const updated = await surcoBridge.translateTrackLyrics(toTranslate);
+        setTracks((prev) => prev.map((t) => (t.id === toTranslate ? updated : t)));
+        if (askedSpanishRef.current && updated.lyrics_es === updated.lyrics) {
+          showToast('Esta letra ya está en español');
+        }
+        askedSpanishRef.current = false;
+      } catch (err) {
+        showToast(String(err));
+        setSpanishLyrics(false);
+      } finally {
+        setTranslatingId((id) => (id === toTranslate ? null : id));
+      }
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [toTranslate]);
+
+  const lyricsLanguage: LyricsLanguage = {
+    spanish: spanishLyrics,
+    translating: translatingId !== null && translatingId === currentTrack?.id,
+    onChange: (spanish) => {
+      localStorage.setItem(SPANISH_KEY, spanish ? '1' : '0');
+      askedSpanishRef.current = spanish;
+      setSpanishLyrics(spanish);
+    },
+  };
+  const hasTwoLanguages = currentTrack?.lyrics && currentTrack.lyrics_es !== currentTrack.lyrics;
+  const shownTrack = useMemo(
+    () =>
+      currentTrack && spanishLyrics && currentTrack.lyrics_es
+        ? { ...currentTrack, lyrics: currentTrack.lyrics_es }
+        : currentTrack,
+    [currentTrack, spanishLyrics]
+  );
+
   const modalTrack = useMemo(
     () => tracks.find((t) => t.id === addModalTrackId) ?? null,
     [tracks, addModalTrackId]
@@ -580,7 +642,7 @@ export function App() {
     <SongStage
       mode={stageViewMode}
       tone={songTone}
-      track={currentTrack}
+      track={shownTrack}
       cover={currentTrack ? covers[currentTrack.cover_key] : undefined}
       videoUrl={currentVideoUrl}
       vinyl={vinyl}
@@ -608,6 +670,7 @@ export function App() {
       cover={currentTrack ? covers[currentTrack.cover_key] : undefined}
       accentColor={appearance.accent_color}
       hasVideo={currentVideoUrl !== null}
+      language={lyricsOnScreen && hasTwoLanguages ? lyricsLanguage : null}
     />
   );
 
@@ -623,6 +686,7 @@ export function App() {
     <LyricsModal
       key={lyricsTrack.id}
       track={lyricsTrack}
+      language={{ ...lyricsLanguage, translating: false }}
       onPickFile={async () => {
         if (await handlePickTrackLyrics(lyricsTrack.id)) setLyricsModalId(null);
       }}
@@ -1036,7 +1100,7 @@ export function App() {
           lyrics={
             <SongLyrics
               mode={stageViewMode}
-              track={currentTrack}
+              track={shownTrack}
               positionSecs={playback.position_secs}
               onSeek={seekTo}
             />

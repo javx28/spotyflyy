@@ -1,6 +1,6 @@
 //! Conexión con yt-media-engine, el transformador de YouTube a música que corre en este mismo equipo.
 
-use crate::model::ImportResult;
+use crate::model::{ImportResult, Track};
 use crate::state::AppState;
 use serde_json::{json, Value};
 use std::fs::{self, File};
@@ -231,6 +231,40 @@ pub async fn engine_import(
         let _ = engine_remove(job_id).await; // la copia del transformador ya no hace falta
     }
     Ok(result)
+}
+
+/// Traduce la letra de una canción al español y la guarda junto a la original.
+#[tauri::command]
+pub async fn translate_track_lyrics(state: State<'_, AppState>, track_id: u64) -> Result<Track, String> {
+    let find = |tracks: &[Track]| tracks.iter().position(|t| t.id == track_id);
+    let lyrics = {
+        let core = state.core.lock().expect("Mutex corrupto en translate_track_lyrics");
+        find(&core.state.tracks)
+            .and_then(|i| core.state.tracks[i].lyrics.clone())
+            .ok_or("Esta canción no tiene letra.")?
+    };
+    let text = lyrics.clone();
+    let spanish = blocking(move || {
+        ensure_running()?;
+        let request = agent()
+            .post(format!("{ENGINE_URL}/api/v1/translate"))
+            .config()
+            // Una letra larga tarda unos 15 segundos, y puede haber otra delante.
+            .timeout_recv_response(Some(Duration::from_secs(180)))
+            .build();
+        let body = read_json(request.send_json(json!({ "text": text })))?;
+        Ok(body["text"].as_str().unwrap_or_default().to_string())
+    })
+    .await?;
+
+    let mut core = state.core.lock().expect("Mutex corrupto en translate_track_lyrics");
+    let index = find(&core.state.tracks).ok_or("Esa canción ya no está en tu biblioteca.")?;
+    // Si mientras tanto cambió la letra, esta traducción ya no vale.
+    if core.state.tracks[index].lyrics.as_ref() == Some(&lyrics) {
+        core.state.tracks[index].lyrics_es = Some(spanish);
+        core.unsaved = true;
+    }
+    Ok(core.state.tracks[index].clone())
 }
 
 #[cfg(test)]

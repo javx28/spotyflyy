@@ -586,6 +586,7 @@ pub async fn pick_track_lyrics(
         .expect("Mutex corrupto en pick_track_lyrics");
     let updated = if let Some(track) = core.state.tracks.iter_mut().find(|t| t.id == track_id) {
         track.lyrics = lyrics_val;
+        track.lyrics_es = None;
         Some(track.clone())
     } else {
         None
@@ -613,6 +614,7 @@ pub fn update_track_lyrics(
         .expect("Mutex corrupto en update_track_lyrics");
     let updated = if let Some(track) = core.state.tracks.iter_mut().find(|t| t.id == track_id) {
         track.lyrics = clean;
+        track.lyrics_es = None;
         Some(track.clone())
     } else {
         None

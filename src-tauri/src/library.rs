@@ -215,6 +215,7 @@ pub fn read_track_metadata(path: &Path, next_id: &mut u64) -> Option<ImportedTra
         bit_depth,
         bitrate_kbps,
         lyrics,
+        lyrics_es: None,
         album_artist,
     };
 
@@ -285,6 +286,7 @@ fn read_video_track_metadata(path: &Path, next_id: &mut u64) -> Option<ImportedT
         bit_depth: None,
         bitrate_kbps: Some(256),
         lyrics,
+        lyrics_es: None,
         album_artist: None,
     };
 
@@ -518,6 +520,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
                 "[00:00.00] Luces bajas sobre el estudio\n[00:14.00] La aguja encuentra el primer surco\n[00:32.00] Bruma de medianoche en cada acorde\n[00:54.00] El tiempo gira a treinta y tres por minuto\n[01:18.00] Entre sombras suaves respira el saxo\n[01:46.00] Cada nota queda suspendida en el cristal\n[02:18.00] Silencio cálido antes del final"
                     .to_string(),
             ),
+            lyrics_es: None,
             album_artist: None,
         },
         Track {
@@ -543,6 +546,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
                 "[00:00.00] Reflejos de plata cruzan la ventana\n[00:22.00] El contrabajo marca un pulso lento\n[00:48.00] Luz sobre el cristal de madrugada\n[01:20.00] Todo lo demás permanece quieto"
                     .to_string(),
             ),
+            lyrics_es: None,
             album_artist: None,
         },
         Track {
@@ -568,6 +572,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
                 "[00:00.00] Gotas finas sobre el zinc\n[00:20.00] Hojas abiertas en el cuaderno\n[00:50.00] Lluvia en la terraza y café tibio\n[01:28.00] Cinta rodando sin apuro"
                     .to_string(),
             ),
+            lyrics_es: None,
             album_artist: None,
         },
         Track {
@@ -590,6 +595,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
             bit_depth: None,
             bitrate_kbps: Some(320),
             lyrics: None,
+            lyrics_es: None,
             album_artist: None,
         },
         Track {
@@ -615,6 +621,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
                 "[00:00.00] Última franja naranja en la línea del cielo\n[00:35.00] Armónicos largos sobre madera resonante\n[01:15.00] Horizonte de cobre y calma absoluta"
                     .to_string(),
             ),
+            lyrics_es: None,
             album_artist: None,
         },
         Track {
@@ -637,6 +644,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
             bit_depth: Some(24),
             bitrate_kbps: Some(2304),
             lyrics: None,
+            lyrics_es: None,
             album_artist: None,
         },
         Track {
@@ -659,6 +667,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
             bit_depth: None,
             bitrate_kbps: Some(256),
             lyrics: None,
+            lyrics_es: None,
             album_artist: None,
         },
         Track {
@@ -681,6 +690,7 @@ pub fn create_demo_library() -> (Vec<Track>, Vec<Playlist>) {
             bit_depth: None,
             bitrate_kbps: Some(256),
             lyrics: None,
+            lyrics_es: None,
             album_artist: None,
         },
     ];
